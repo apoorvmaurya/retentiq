@@ -64,7 +64,8 @@
       "source-map-js": "^1.2.2",
       "brace-expansion": "^5.0.11",
       "vite": "^8.3.8",
-      "nodemailer": "^10.1.4"
+      "nodemailer": "^10.1.4",
+      "cross-spawn": "^7.1.1"
     },
     "onlyBuiltDependencies": [
       "esbuild",
