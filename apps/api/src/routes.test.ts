@@ -197,8 +197,10 @@ describe('RetentIQ API Routes & Middleware Tests', () => {
 
     it('should not leak stack trace in production mode', async () => {
       const originalEnv = process.env.NODE_ENV;
+      const originalSecret = process.env.CRON_SECRET;
       process.env.NODE_ENV = 'production';
-      const cronSecret = process.env.CRON_SECRET || '';
+      const cronSecret = originalSecret || 'test-cron-secret';
+      process.env.CRON_SECRET = cronSecret;
       try {
         const response = await request(app)
           .get('/cron/test-error')
@@ -207,6 +209,11 @@ describe('RetentIQ API Routes & Middleware Tests', () => {
         expect(response.body).not.toHaveProperty('stack');
       } finally {
         process.env.NODE_ENV = originalEnv;
+        if (originalSecret === undefined) {
+          delete process.env.CRON_SECRET;
+        } else {
+          process.env.CRON_SECRET = originalSecret;
+        }
       }
     });
 

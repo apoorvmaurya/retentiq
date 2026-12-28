@@ -111,10 +111,15 @@ async def test_save_health_score_and_usage():
 
 def test_churn_classifier_methods(tmp_path):
     clf = ChurnClassifier(model_path=str(tmp_path / "test_churn_model.pkl"))
-    # Test load with dummy non-existent model
-    clf.load_model()
-    assert clf.model is not None
+    # Missing model path should return False without crashing
+    assert clf.load_model() is False
+    assert clf.model is None
 
     # Test baseline synthetic training without overwriting committed churn_model.pkl
     clf.train_model(supabase_client=None, force=True)
     assert clf.model is not None
+
+    # Verify saved model loads back cleanly
+    clf_loaded = ChurnClassifier(model_path=str(tmp_path / "test_churn_model.pkl"))
+    assert clf_loaded.load_model() is True
+    assert clf_loaded.model is not None

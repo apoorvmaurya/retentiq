@@ -41,5 +41,4 @@ supabase
 *.pem
 *.key
 *.p12
-.npmrc
 skills-lock.json

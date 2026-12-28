@@ -36,7 +36,7 @@ declare global {
 
 const PUBLIC_WEBHOOK_PATH_RE =
   /^\/integrations\/(?:stripe|intercom|segment|hubspot|salesforce)\/webhook(?:\/[^/]+)?\/?$/;
-const INVITE_ACCEPT_PATH_RE = /^\/users\/invites\/accept\/[^/]+\/?$/;
+const INVITE_ACCEPT_PATH_RE = /^(?:\/users)?\/invites\/accept\/[^/]+\/?$/;
 
 export async function verifySupabaseJWT(
   req: Request,
