@@ -43,22 +43,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   const [userInitials, setUserInitials] = useState('U');
   const [userName, setUserName] = useState('');
   const [userAvatar, setUserAvatar] = useState('');
-  const [resettingDemo, setResettingDemo] = useState(false);
 
   const [bannerOpen, setBannerOpen] = useState(false);
 
   const isGuestUser = userEmail === 'guest.recruiter@retentiq.io';
-
-  const handleResetDemo = async () => {
-    setResettingDemo(true);
-    try {
-      await fetch('/api/auth/guest?reset=true', { method: 'POST' });
-      window.location.reload();
-    } catch (e) {
-      console.error('Failed to reset demo workspace:', e);
-      setResettingDemo(false);
-    }
-  };
 
   const fetchUserData = async () => {
     try {
@@ -244,19 +232,6 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <span className="truncate text-slate-300 hidden sm:inline">
                 Active sample workspace pre-seeded with 50 live accounts across all risk tiers.
               </span>
-            </div>
-            <div className="flex items-center gap-2 shrink-0">
-              <button
-                onClick={handleResetDemo}
-                disabled={resettingDemo}
-                className="px-2.5 py-1 rounded-lg bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-400/30 text-cyan-300 font-bold text-[10px] uppercase tracking-wider transition-all disabled:opacity-50 cursor-pointer flex items-center gap-1"
-                title="Wipe and regenerate fresh sample data"
-              >
-                {resettingDemo && (
-                  <div className="w-2.5 h-2.5 rounded-full border-2 border-cyan-400 border-r-transparent animate-spin" />
-                )}
-                {resettingDemo ? 'Resetting...' : 'Reset Demo Data'}
-              </button>
             </div>
           </div>
         )}

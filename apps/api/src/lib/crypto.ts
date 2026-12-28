@@ -17,7 +17,11 @@ export const SENSITIVE_KEYS = [
 const ENCRYPTION_SECRET =
   process.env.ENCRYPTION_KEY ||
   process.env.SUPABASE_SERVICE_ROLE_KEY ||
-  'retentiq-default-secure-fallback-encryption-secret-key-32';
+  (process.env.NODE_ENV === 'production'
+    ? (() => {
+        throw new Error('ENCRYPTION_KEY must be set in production');
+      })()
+    : 'dev-only-local-encryption-key-not-for-prod-32b');
 
 const ENCRYPTION_KEY = crypto.scryptSync(ENCRYPTION_SECRET, 'retentiq-salt', 32);
 const ALGORITHM = 'aes-256-gcm';
