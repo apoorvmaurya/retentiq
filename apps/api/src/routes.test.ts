@@ -43,7 +43,7 @@ app.post('/api/stripe/webhook', (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/invites/accept/test', (req, res) => {
+app.post('/api/users/invites/accept/test', (req, res) => {
   res.json({ user: req.user });
 });
 
@@ -172,7 +172,7 @@ describe('RetentIQ API Routes & Middleware Tests', () => {
       process.env.NODE_ENV = 'production';
       try {
         const response = await request(app)
-          .get('/api/invites/accept/test')
+          .post('/api/users/invites/accept/test')
           .set('Authorization', 'Bearer invite-token');
         expect(response.status).toBe(200);
         expect(response.body.user).toHaveProperty('id', '07898715-c17c-4e76-9d0a-35acb50be73f');
