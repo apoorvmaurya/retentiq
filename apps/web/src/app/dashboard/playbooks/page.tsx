@@ -226,85 +226,109 @@ export default function PlaybooksPage() {
         <div className="p-16 flex flex-col items-center justify-center gap-3 rounded-xl glass-panel">
           <FileText className="w-8 h-8 text-slate-600" />
           <p className="text-xs text-slate-500">
-            No playbooks configured yet. Click 'Create Playbook' to get started.
+            No playbooks configured yet. Click &apos;Create Playbook&apos; to get started.
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          {playbooks.map((playbook) => (
-            <div
-              key={playbook.id}
-              className={`rounded-xl glass-panel glass-card-hover p-5 flex flex-col justify-between gap-5 relative ${
-                !playbook.isActive ? 'opacity-60' : ''
-              }`}
-            >
-              {/* Card Top Block */}
-              <div>
-                <div className="flex items-start justify-between">
-                  <div>
-                    <h2 className="text-sm font-bold text-white flex items-center gap-1.5">
-                      <Zap
-                        className={`w-4 h-4 ${playbook.isActive ? 'text-cyan-400' : 'text-slate-500'}`}
-                      />{' '}
-                      {playbook.name}
-                    </h2>
+          {playbooks.map((playbook) => {
+            const triggerType = (playbook.triggerType ||
+              (playbook as any).trigger_type ||
+              'manual') as string;
+            const triggerThreshold =
+              playbook.triggerThreshold ?? (playbook as any).trigger_threshold;
+            const isAutoTrigger =
+              triggerType === 'health_drop' ||
+              triggerType === 'health_score_below' ||
+              triggerType === 'event_trigger';
+            return (
+              <div
+                key={playbook.id}
+                className={`rounded-xl glass-panel glass-card-hover p-5 flex flex-col justify-between gap-5 relative ${
+                  !playbook.isActive ? 'opacity-60' : ''
+                }`}
+              >
+                {/* Card Top Block */}
+                <div>
+                  <div className="flex items-start justify-between">
+                    <div>
+                      <h2 className="text-sm font-bold text-white flex items-center gap-1.5">
+                        <Zap
+                          className={`w-4 h-4 ${playbook.isActive ? 'text-cyan-400' : 'text-slate-500'}`}
+                        />{' '}
+                        {playbook.name}
+                      </h2>
 
-                    {/* Badges / Triggers */}
-                    <div className="flex items-center gap-2 mt-2">
-                      {playbook.triggerType === 'health_drop' ? (
-                        <span className="text-[9px] bg-amber-500/10 text-amber-400 border border-amber-500/20 font-semibold px-2 py-0.5 rounded uppercase tracking-wider">
-                          Auto Trigger (Health &lt; {playbook.triggerThreshold})
-                        </span>
-                      ) : (
-                        <span className="text-[9px] bg-slate-800 text-slate-400 border border-slate-700 font-semibold px-2 py-0.5 rounded uppercase tracking-wider">
-                          Manual Dispatch
-                        </span>
-                      )}
+                      {/* Badges / Triggers */}
+                      <div className="flex items-center gap-2 mt-2">
+                        {isAutoTrigger ? (
+                          <span className="text-[9px] bg-amber-500/10 text-amber-400 border border-amber-500/20 font-semibold px-2 py-0.5 rounded uppercase tracking-wider">
+                            {triggerType === 'event_trigger'
+                              ? 'Event Trigger'
+                              : `Auto Trigger (Health < ${triggerThreshold ?? 40})`}
+                          </span>
+                        ) : (
+                          <span className="text-[9px] bg-slate-800 text-slate-400 border border-slate-700 font-semibold px-2 py-0.5 rounded uppercase tracking-wider">
+                            Manual Dispatch
+                          </span>
+                        )}
+                      </div>
                     </div>
+
+                    {/* Active Toggle Button */}
+                    <button
+                      role="switch"
+                      aria-checked={Boolean(playbook.isActive)}
+                      aria-label={`${playbook.isActive ? 'Deactivate' : 'Activate'} ${playbook.name}`}
+                      onClick={() => handleToggleActive(playbook)}
+                      className="p-1 hover:bg-[#152347]/50 rounded-lg transition-all"
+                      title={playbook.isActive ? 'Deactivate Playbook' : 'Activate Playbook'}
+                    >
+                      {playbook.isActive ? (
+                        <ToggleRight className="w-7 h-7 text-cyan-400" />
+                      ) : (
+                        <ToggleLeft className="w-7 h-7 text-slate-600" />
+                      )}
+                    </button>
                   </div>
 
-                  {/* Active Toggle Button */}
+                  {/* Steps Details */}
+                  <div className="mt-4 space-y-3.5 pl-1.5 border-l border-slate-800">
+                    {(playbook.steps || []).map((rawStep: any, idx: number) => {
+                      const stepNum = rawStep.step ?? idx + 1;
+                      const headline = rawStep.headline || rawStep.title || `Step ${stepNum}`;
+                      const detail = rawStep.detail || rawStep.description || '';
+                      return (
+                        <div
+                          key={`${playbook.id}-step-${stepNum}-${idx}`}
+                          className="text-xs relative"
+                        >
+                          <div className="absolute -left-[10.5px] top-1 w-2 h-2 rounded-full bg-cyan-400 shadow-sm shadow-cyan-400/50" />
+                          <h4 className="font-bold text-slate-200 pl-3 leading-none">
+                            {stepNum}. {headline}
+                          </h4>
+                          <p className="text-[11px] text-slate-400 pl-3 mt-1 leading-relaxed">
+                            {detail}
+                          </p>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Card Footer Actions */}
+                <div className="flex gap-3 border-t border-slate-800/60 pt-4">
                   <button
-                    onClick={() => handleToggleActive(playbook)}
-                    className="p-1 hover:bg-[#152347]/50 rounded-lg transition-all"
-                    title={playbook.isActive ? 'Deactivate Playbook' : 'Activate Playbook'}
+                    onClick={() => handleOpenDispatch(playbook)}
+                    disabled={!playbook.isActive}
+                    className="btn-primary flex-1"
                   >
-                    {playbook.isActive ? (
-                      <ToggleRight className="w-7 h-7 text-cyan-400" />
-                    ) : (
-                      <ToggleLeft className="w-7 h-7 text-slate-600" />
-                    )}
+                    <Play className="w-3.5 h-3.5" /> Execute Playbook
                   </button>
                 </div>
-
-                {/* Steps Details */}
-                <div className="mt-4 space-y-3.5 pl-1.5 border-l border-slate-800">
-                  {playbook.steps.map((step) => (
-                    <div key={step.step} className="text-xs relative">
-                      <div className="absolute -left-[10.5px] top-1 w-2 h-2 rounded-full bg-cyan-400 shadow-sm shadow-cyan-400/50" />
-                      <h4 className="font-bold text-slate-200 pl-3 leading-none">
-                        {step.step}. {step.headline}
-                      </h4>
-                      <p className="text-[11px] text-slate-400 pl-3 mt-1 leading-relaxed">
-                        {step.detail}
-                      </p>
-                    </div>
-                  ))}
-                </div>
               </div>
-
-              {/* Card Footer Actions */}
-              <div className="flex gap-3 border-t border-slate-800/60 pt-4">
-                <button
-                  onClick={() => handleOpenDispatch(playbook)}
-                  disabled={!playbook.isActive}
-                  className="btn-primary flex-1"
-                >
-                  <Play className="w-3.5 h-3.5" /> Execute Playbook
-                </button>
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

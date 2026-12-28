@@ -8,6 +8,8 @@ on:
     - cron: '30 6,18 * * *'
   workflow_dispatch: # Allows manual trigger anytime
 
+permissions: {}
+
 jobs:
   ping:
     runs-on: ubuntu-latest

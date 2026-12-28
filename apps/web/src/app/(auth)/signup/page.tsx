@@ -212,7 +212,7 @@ function SignupForm() {
     setErrorMsg('');
 
     const supabase = createClient();
-    const { error } = await supabase.auth.signUp({
+    const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: {
@@ -225,10 +225,19 @@ function SignupForm() {
     if (error) {
       setErrorMsg(error.message);
       setLoading(false);
+    } else if (!data.session) {
+      toast.success(
+        token
+          ? 'Check your email to confirm your account, then sign in to accept your invitation.'
+          : 'Check your email to confirm your account before signing in.',
+      );
+      setLoading(false);
     } else {
       if (token) {
         try {
-          await fetchFromApi('/users/invites/accept/' + token, { method: 'POST' });
+          await fetchFromApi(`/users/invites/accept/${encodeURIComponent(token)}`, {
+            method: 'POST',
+          });
         } catch (err) {
           console.error('Failed to accept invite on signup:', err);
         }
@@ -243,7 +252,7 @@ function SignupForm() {
     setErrorMsg('');
     const supabase = createClient();
     const redirectTo = token
-      ? `${window.location.origin}/auth/callback?next=/dashboard&token=${token}`
+      ? `${window.location.origin}/auth/callback?next=/dashboard&token=${encodeURIComponent(token)}`
       : `${window.location.origin}/auth/callback`;
 
     const { error } = await supabase.auth.signInWithOAuth({

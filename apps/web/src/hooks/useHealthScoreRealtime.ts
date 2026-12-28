@@ -16,6 +16,7 @@ export function useHealthScoreRealtime(
 
   // Keep reference to latest callback to avoid sub/unsub cycles
   const callbackRef = useRef(onScoreUpdate);
+  const highlightTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     callbackRef.current = onScoreUpdate;
   }, [onScoreUpdate]);
@@ -36,30 +37,41 @@ export function useHealthScoreRealtime(
           filter: `org_id=eq.${orgId}`,
         },
         (payload: any) => {
-          if (payload.new) {
-            const newRecord = payload.new;
-            callbackRef.current({
-              customer_id: newRecord.customer_id,
-              score: Number(newRecord.score),
-              risk_tier: newRecord.risk_tier,
-              churn_probability: Number(newRecord.churn_probability),
-              top_risk_factors: Array.isArray(newRecord.top_risk_factors)
-                ? newRecord.top_risk_factors
-                : [],
-              recommended_action: newRecord.recommended_action || '',
-            });
+          if (payload.eventType === 'DELETE') return;
+          const newRecord = payload.new;
+          if (!newRecord || !newRecord.customer_id || newRecord.score === undefined) return;
 
-            // Trigger the 600ms yellow highlight animation
-            setUpdatedRowId(newRecord.customer_id);
-            setTimeout(() => {
-              setUpdatedRowId(null);
-            }, 600);
-          }
+          const score = Number(newRecord.score);
+          const churnProbability = Number(newRecord.churn_probability);
+          if (!Number.isFinite(score)) return;
+
+          callbackRef.current({
+            customer_id: newRecord.customer_id,
+            score,
+            risk_tier: newRecord.risk_tier,
+            churn_probability: Number.isFinite(churnProbability) ? churnProbability : 0,
+            top_risk_factors: Array.isArray(newRecord.top_risk_factors)
+              ? newRecord.top_risk_factors
+              : [],
+            recommended_action: newRecord.recommended_action || '',
+          });
+
+          // Trigger the 600ms yellow highlight animation
+          setUpdatedRowId(newRecord.customer_id);
+          if (highlightTimerRef.current) clearTimeout(highlightTimerRef.current);
+          highlightTimerRef.current = setTimeout(() => {
+            setUpdatedRowId(null);
+            highlightTimerRef.current = null;
+          }, 600);
         },
       )
       .subscribe();
 
     return () => {
+      if (highlightTimerRef.current) {
+        clearTimeout(highlightTimerRef.current);
+        highlightTimerRef.current = null;
+      }
       supabase.removeChannel(channel);
     };
   }, [orgId]);

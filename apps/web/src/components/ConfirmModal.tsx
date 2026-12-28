@@ -25,6 +25,15 @@ export default function ConfirmModal({
   onCancel,
   isDanger = false,
 }: ConfirmModalProps) {
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onCancel();
+    };
+    window.addEventListener('keydown', handleKey);
+    return () => window.removeEventListener('keydown', handleKey);
+  }, [isOpen, onCancel]);
+
   return (
     <AnimatePresence>
       {isOpen && (
@@ -40,6 +49,9 @@ export default function ConfirmModal({
 
           {/* Modal Container */}
           <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label={title}
             initial={{ opacity: 0, scale: 0.95, y: 15 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 15 }}
@@ -49,6 +61,7 @@ export default function ConfirmModal({
             {/* Close Button */}
             <button
               onClick={onCancel}
+              aria-label="Close modal"
               className="absolute top-4 right-4 p-1.5 text-slate-400 hover:text-slate-200 hover:bg-[#152347]/40 rounded-lg transition-colors cursor-pointer"
             >
               <X className="w-4 h-4" />

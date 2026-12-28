@@ -29,7 +29,7 @@ class CustomerJobItem(BaseModel):
 
 
 class BulkScoreRequest(BaseModel):
-    customers: list[CustomerJobItem]
+    customers: list[CustomerJobItem] = Field(..., min_length=1, max_length=500)
 
 
 class PlaybookStep(BaseModel):

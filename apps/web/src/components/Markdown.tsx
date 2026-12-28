@@ -39,13 +39,27 @@ function renderInline(text: string): React.ReactNode[] {
     }
     const linkMatch = part.match(/^\[([^\]]+)\]\(([^)]+)\)$/);
     if (linkMatch) {
+      const rawHref = linkMatch[2].trim();
+      const isSafeRelative = rawHref.startsWith('/') || rawHref.startsWith('#');
+      let isSafeAbsolute = false;
+      if (!isSafeRelative) {
+        try {
+          const parsed = new URL(rawHref);
+          isSafeAbsolute = parsed.protocol === 'https:' || parsed.protocol === 'http:';
+        } catch {
+          isSafeAbsolute = false;
+        }
+      }
+      if (!isSafeRelative && !isSafeAbsolute) {
+        return <span key={i}>{linkMatch[1]}</span>;
+      }
       return (
         <a
           key={i}
-          href={linkMatch[2]}
+          href={rawHref}
           className="text-cyan-400 hover:text-cyan-300 underline font-medium"
-          target="_blank"
-          rel="noreferrer"
+          target={isSafeAbsolute ? '_blank' : undefined}
+          rel={isSafeAbsolute ? 'noopener noreferrer' : undefined}
         >
           {linkMatch[1]}
         </a>

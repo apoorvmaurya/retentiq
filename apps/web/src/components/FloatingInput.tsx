@@ -6,7 +6,12 @@ interface FloatingInputProps extends React.InputHTMLAttributes<HTMLInputElement>
 }
 
 export const FloatingInput = React.forwardRef<HTMLInputElement, FloatingInputProps>(
-  ({ label, type = 'text', value, onChange, onFocus, onBlur, className = '', ...props }, ref) => {
+  (
+    { label, type = 'text', value, onChange, onFocus, onBlur, className = '', id, ...props },
+    ref,
+  ) => {
+    const generatedId = React.useId();
+    const inputId = id ?? generatedId;
     const [isFocused, setIsFocused] = useState(false);
     const hasValue = value !== undefined && value !== null && value !== '';
 
@@ -15,6 +20,7 @@ export const FloatingInput = React.forwardRef<HTMLInputElement, FloatingInputPro
         className={`relative rounded-xl border border-white/[0.08] bg-slate-950/60 transition-all duration-200 focus-within:border-[#00D4FF] focus-within:ring-2 focus-within:ring-[#00D4FF]/20 ${className}`}
       >
         <motion.label
+          htmlFor={inputId}
           initial={false}
           animate={{
             y: isFocused || hasValue ? -10 : 0,
@@ -27,6 +33,7 @@ export const FloatingInput = React.forwardRef<HTMLInputElement, FloatingInputPro
           {label}
         </motion.label>
         <input
+          id={inputId}
           ref={ref}
           type={type}
           value={value}

@@ -165,7 +165,6 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
         .set({
           status,
           config: finalConfig,
-          lastSyncedAt: status === 'active' ? new Date() : null,
         })
         .where(eq(schema.integrations.id, existing.id))
         .returning();
@@ -178,7 +177,7 @@ router.post('/', async (req: Request, res: Response, next: NextFunction) => {
           provider,
           status,
           config: finalConfig,
-          lastSyncedAt: status === 'active' ? new Date() : null,
+          lastSyncedAt: null,
         })
         .returning();
       result = inserted;

@@ -111,34 +111,47 @@ export default function CustomerDetailPage() {
     }
   };
 
+  const debounceTimerRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
     setMounted(true);
     if (id) {
       loadCustomerDetails();
       loadAIExplanation();
 
-      // Load notes from localstorage to bypass SQL schema limits
-      const savedNotes = localStorage.getItem(`notes-${id}`);
-      if (savedNotes) {
-        setNotesText(savedNotes);
-        setInitialNotes(savedNotes);
+      let savedNotes = '';
+      try {
+        savedNotes = localStorage.getItem(`notes-${id}`) || '';
+      } catch {
+        savedNotes = '';
       }
+      setNotesText(savedNotes);
+      setInitialNotes(savedNotes);
     }
   }, [id]);
 
   // Debounce save notes (500ms)
   useEffect(() => {
     if (notesText === initialNotes) return;
-    const timer = setTimeout(() => {
+    debounceTimerRef.current = setTimeout(() => {
       handleSaveNotes(notesText);
     }, 500);
-    return () => clearTimeout(timer);
-  }, [notesText]);
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+    };
+  }, [notesText, initialNotes]);
 
   const handleSaveNotes = async (text: string) => {
     try {
       setSaveStatus('Saving...');
-      localStorage.setItem(`notes-${id}`, text);
+      try {
+        localStorage.setItem(`notes-${id}`, text);
+      } catch {
+        // Ignore storage quota / disabled errors
+      }
       await fetchFromApi(`/customers/${id}/notes`, {
         method: 'PUT',
         body: JSON.stringify({ notes: text }),
@@ -155,7 +168,13 @@ export default function CustomerDetailPage() {
   };
 
   const handleBlur = () => {
-    handleSaveNotes(notesText);
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
+    if (notesText !== initialNotes) {
+      void handleSaveNotes(notesText);
+    }
   };
 
   const handleGeneratePlaybook = async () => {
@@ -208,11 +227,28 @@ export default function CustomerDetailPage() {
         summary: `Plan updated: delta ${payload.billing_change_pct || payload.change_pct || '0.0'}%`,
       };
     }
+    if (t === 'payment_failed' || t.includes('payment_fail')) {
+      const attempt = payload?.attempt ? ` (attempt ${payload.attempt})` : '';
+      const reason = payload?.error_code
+        ? `: ${String(payload.error_code).replace(/_/g, ' ')}`
+        : '';
+      return {
+        color: '#F43F5E',
+        bgColor: 'bg-rose-500',
+        label: 'Payment Failed',
+        summary: `Payment failed${attempt}${reason}`,
+      };
+    }
     return {
       color: '#64748B',
       bgColor: 'bg-slate-500',
-      label: type,
-      summary: JSON.stringify(payload),
+      label: type.replace(/_/g, ' '),
+      summary:
+        payload && typeof payload === 'object'
+          ? Object.entries(payload)
+              .map(([k, v]) => `${k.replace(/_/g, ' ')}: ${String(v)}`)
+              .join(' • ') || 'Event recorded'
+          : String(payload ?? 'Event recorded'),
     };
   };
 

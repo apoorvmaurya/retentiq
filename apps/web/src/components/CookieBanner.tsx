@@ -15,7 +15,12 @@ export default function CookieBanner() {
 
   useEffect(() => {
     // Check local storage for consent
-    const consent = localStorage.getItem('retentiq-cookie-consent');
+    let consent: string | null = null;
+    try {
+      consent = localStorage.getItem('retentiq-cookie-consent');
+    } catch {
+      // Ignore storage errors in restricted browsing modes
+    }
     if (!consent) {
       // Delay showing the banner slightly for a smoother entry
       const timer = setTimeout(() => setIsVisible(true), 2500);
@@ -23,21 +28,25 @@ export default function CookieBanner() {
     }
   }, []);
 
-  const handleAcceptAll = () => {
-    const consentSettings = { essential: true, analytics: true, marketing: true };
-    localStorage.setItem('retentiq-cookie-consent', JSON.stringify(consentSettings));
+  const persistConsent = (settings: typeof preferences) => {
+    try {
+      localStorage.setItem('retentiq-cookie-consent', JSON.stringify(settings));
+    } catch {
+      // Ignore storage errors in restricted browsing modes
+    }
     setIsVisible(false);
+  };
+
+  const handleAcceptAll = () => {
+    persistConsent({ essential: true, analytics: true, marketing: true });
   };
 
   const handleSavePreferences = () => {
-    localStorage.setItem('retentiq-cookie-consent', JSON.stringify(preferences));
-    setIsVisible(false);
+    persistConsent(preferences);
   };
 
   const handleRejectAll = () => {
-    const consentSettings = { essential: true, analytics: false, marketing: false };
-    localStorage.setItem('retentiq-cookie-consent', JSON.stringify(consentSettings));
-    setIsVisible(false);
+    persistConsent({ essential: true, analytics: false, marketing: false });
   };
 
   return (
@@ -125,6 +134,10 @@ export default function CookieBanner() {
                     </p>
                   </div>
                   <button
+                    type="button"
+                    role="switch"
+                    aria-checked={preferences.analytics}
+                    aria-label="Toggle analytics cookies"
                     onClick={() =>
                       setPreferences((prev) => ({ ...prev, analytics: !prev.analytics }))
                     }
@@ -149,6 +162,10 @@ export default function CookieBanner() {
                     </p>
                   </div>
                   <button
+                    type="button"
+                    role="switch"
+                    aria-checked={preferences.marketing}
+                    aria-label="Toggle marketing and support cookies"
                     onClick={() =>
                       setPreferences((prev) => ({ ...prev, marketing: !prev.marketing }))
                     }

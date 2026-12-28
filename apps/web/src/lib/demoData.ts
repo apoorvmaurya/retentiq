@@ -54,12 +54,12 @@ export const DEMO_ALERTS = [
 ];
 
 export const DEMO_ROI_HISTORY = [
-  { month: 'Mar 2026', accounts_saved: 14, arr_saved: 124000 },
-  { month: 'Apr 2026', accounts_saved: 18, arr_saved: 148500 },
-  { month: 'May 2026', accounts_saved: 19, arr_saved: 162000 },
-  { month: 'Jun 2026', accounts_saved: 22, arr_saved: 189000 },
-  { month: 'Jul 2026', accounts_saved: 25, arr_saved: 215000 },
-  { month: 'Aug 2026', accounts_saved: 28, arr_saved: 248000 },
+  { month: 'Mar 2026', accounts_saved: 14, revenueSaved: 124000 },
+  { month: 'Apr 2026', accounts_saved: 18, revenueSaved: 148500 },
+  { month: 'May 2026', accounts_saved: 19, revenueSaved: 162000 },
+  { month: 'Jun 2026', accounts_saved: 22, revenueSaved: 189000 },
+  { month: 'Jul 2026', accounts_saved: 25, revenueSaved: 215000 },
+  { month: 'Aug 2026', accounts_saved: 28, revenueSaved: 248000 },
 ];
 
 export const DEMO_CUSTOMERS_LIST = [

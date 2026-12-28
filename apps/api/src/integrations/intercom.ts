@@ -37,6 +37,19 @@ const handleWebhook = async (req: Request, res: Response): Promise<void> => {
     }
   }
 
+  const verifySignature = (headerSig: string, secret: string, body: Buffer | string): boolean => {
+    const algo = headerSig.startsWith('sha1=')
+      ? 'sha1'
+      : headerSig.startsWith('sha256=')
+        ? 'sha256'
+        : null;
+    if (!algo) return false;
+    const computed = `${algo}=` + crypto.createHmac(algo, secret).update(body).digest('hex');
+    const a = Buffer.from(headerSig);
+    const b = Buffer.from(computed);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  };
+
   try {
     if (process.env.NODE_ENV === 'production') {
       if (!sig || !clientSecret) {
@@ -44,20 +57,14 @@ const handleWebhook = async (req: Request, res: Response): Promise<void> => {
         return;
       }
       const rawBody = (req as any).rawBody || '';
-      const computedSig =
-        'sha256=' + crypto.createHmac('sha256', clientSecret).update(rawBody).digest('hex');
-
-      if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(computedSig))) {
+      if (!verifySignature(sig, clientSecret, rawBody)) {
         res.status(401).send('Signatures did not match');
         return;
       }
     } else {
       if (sig && clientSecret) {
         const rawBody = (req as any).rawBody || '';
-        const computedSig =
-          'sha256=' + crypto.createHmac('sha256', clientSecret).update(rawBody).digest('hex');
-
-        if (!crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(computedSig))) {
+        if (!verifySignature(sig, clientSecret, rawBody)) {
           res.status(401).send('Signatures did not match');
           return;
         }
@@ -80,14 +87,21 @@ const handleWebhook = async (req: Request, res: Response): Promise<void> => {
     const item = payload.data?.item || {};
     const email = item.user?.email || item.contacts?.[0]?.email || '';
 
-    const customer = await db
-      .select()
-      .from(schema.customers)
-      .where(eq(schema.customers.email, email))
-      .limit(1)
-      .then((rows) => rows[0]);
+    const paramOrgId = req.params.orgId as string | undefined;
+    const customer = email
+      ? await db
+          .select()
+          .from(schema.customers)
+          .where(
+            paramOrgId
+              ? and(eq(schema.customers.email, email), eq(schema.customers.orgId, paramOrgId))
+              : eq(schema.customers.email, email),
+          )
+          .limit(1)
+          .then((rows) => rows[0])
+      : undefined;
 
-    const orgId = (req.params.orgId as string | undefined) || customer?.orgId;
+    const orgId = paramOrgId || customer?.orgId;
 
     if (!orgId) {
       console.warn(

@@ -52,7 +52,10 @@ export default function Navbar() {
   );
 
   const scrollProgress = useTransform(smoothScrollY, [0, 150], [0, 1]);
-  const navMaxWidth = useTransform(scrollProgress, (val) => `calc(100% - (100% - 896px) * ${val})`);
+  const navMaxWidth = useTransform(
+    scrollProgress,
+    (val) => `calc(100% - (100% - 1152px) * ${val})`,
+  );
   const navWidth = useTransform(smoothScrollY, [0, 150], ['100%', 'calc(100% - 2rem)']);
 
   // Track active section on scroll deterministically using viewport boundary tracking
@@ -397,27 +400,31 @@ export default function Navbar() {
 
             <Link
               href="/login?guest=true"
-              className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-400/30 text-cyan-300 font-bold text-[11px] tracking-wider uppercase transition-all shadow-sm shadow-cyan-500/10 cursor-pointer"
+              className="hidden lg:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-cyan-500/10 hover:bg-cyan-500/20 border border-cyan-400/30 text-cyan-300 font-bold text-[11px] tracking-wider uppercase transition-all shadow-sm shadow-cyan-500/10 cursor-pointer whitespace-nowrap shrink-0"
               title="One-click demo access with pre-seeded data"
             >
-              <Zap className="w-3 h-3 text-cyan-400 fill-current" />
+              <Zap className="w-3 h-3 text-cyan-400 fill-current shrink-0" />
               Guest Demo
             </Link>
 
             <Link
               href="/login"
-              className="text-[12px] font-bold tracking-wider uppercase text-[#8B95AB] hover:text-white transition-colors px-3 py-1.5"
+              className="text-[12px] font-bold tracking-wider uppercase text-[#8B95AB] hover:text-white transition-colors px-3 py-1.5 whitespace-nowrap shrink-0"
             >
               Login
             </Link>
 
-            <motion.div whileHover={{ scale: 1.02 }} whileTap={{ scale: 0.98 }}>
+            <motion.div
+              whileHover={{ scale: 1.02 }}
+              whileTap={{ scale: 0.98 }}
+              className="shrink-0"
+            >
               <Link
                 href="/dashboard"
-                className="px-5 py-2 rounded-full bg-linear-to-r from-[#00D4FF] to-cyan-500 hover:opacity-95 text-[#0A0F1E] font-bold text-[11px] tracking-wider uppercase transition-all shadow-[0_4px_15px_rgba(0,212,255,0.25)] flex items-center gap-1 group relative overflow-hidden"
+                className="px-5 py-2 rounded-full bg-linear-to-r from-[#00D4FF] to-cyan-500 hover:opacity-95 text-[#0A0F1E] font-bold text-[11px] tracking-wider uppercase transition-all shadow-[0_4px_15px_rgba(0,212,255,0.25)] flex items-center gap-1 group relative overflow-hidden whitespace-nowrap"
               >
                 Start Free{' '}
-                <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                <ArrowRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform shrink-0" />
               </Link>
             </motion.div>
           </div>

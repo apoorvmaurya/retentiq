@@ -70,8 +70,17 @@ export interface Alert {
 export interface Integration {
   id: string;
   org_id: string;
-  provider: 'slack' | 'stripe' | 'intercom' | 'mixpanel' | string;
-  status: 'active' | 'inactive' | 'error';
+  provider:
+    | 'slack'
+    | 'stripe'
+    | 'intercom'
+    | 'mixpanel'
+    | 'segment'
+    | 'hubspot'
+    | 'salesforce'
+    | 'csv'
+    | string;
+  status: 'active' | 'inactive' | 'error' | 'degraded' | 'pending';
   config: Record<string, any>;
   last_synced_at: (Date | string) | null;
   created_at: Date | string;

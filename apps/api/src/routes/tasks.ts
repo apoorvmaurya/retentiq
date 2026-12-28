@@ -6,19 +6,21 @@ import { validateBody } from '../middleware/validate.js';
 
 const router = Router();
 
+const uuidSchema = z.string().uuid();
+
 const createTaskSchema = z.object({
   customerId: z.string().uuid(),
   title: z.string().min(1, 'Title is required').max(255),
   description: z.string().max(2000).optional(),
   dueDate: z.string().datetime().optional().nullable(),
-  status: z.enum(['pending', 'completed']).default('pending'),
+  status: z.enum(['pending', 'in_progress', 'completed']).default('pending'),
 });
 
 const updateTaskSchema = z.object({
   title: z.string().min(1, 'Title is required').max(255).optional(),
   description: z.string().max(2000).optional(),
   dueDate: z.string().datetime().optional().nullable(),
-  status: z.enum(['pending', 'completed']).optional(),
+  status: z.enum(['pending', 'in_progress', 'completed']).optional(),
   outcome: z.enum(['positive', 'neutral', 'negative']).optional(),
 });
 
@@ -31,12 +33,17 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
     const orgId = req.user!.org_id;
     const customerId = req.query.customerId as string | undefined;
     const status = req.query.status as string | undefined;
+    const limit = Math.min(500, Math.max(1, parseInt(req.query.limit as string) || 200));
 
     let conditions = eq(schema.tasks.orgId, orgId);
     if (customerId) {
+      if (!uuidSchema.safeParse(customerId).success) {
+        res.status(400).json({ error: 'Invalid customerId format', code: 'INVALID_ID' });
+        return;
+      }
       conditions = and(conditions, eq(schema.tasks.customerId, customerId)) as any;
     }
-    if (status === 'pending' || status === 'completed') {
+    if (status === 'pending' || status === 'in_progress' || status === 'completed') {
       conditions = and(conditions, eq(schema.tasks.status, status)) as any;
     }
 
@@ -57,9 +64,13 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
         customerCompany: schema.customers.company,
       })
       .from(schema.tasks)
-      .leftJoin(schema.customers, eq(schema.tasks.customerId, schema.customers.id))
+      .leftJoin(
+        schema.customers,
+        and(eq(schema.tasks.customerId, schema.customers.id), eq(schema.customers.orgId, orgId)),
+      )
       .where(conditions)
-      .orderBy(desc(schema.tasks.createdAt));
+      .orderBy(desc(schema.tasks.createdAt))
+      .limit(limit);
 
     res.json(tasksList);
   } catch (err) {
@@ -78,6 +89,18 @@ router.post(
     try {
       const orgId = req.user!.org_id;
       const { customerId, title, description, dueDate, status } = req.body;
+
+      // Ensure referenced customer belongs to the authenticated org
+      const existingCustomer = await db
+        .select({ id: schema.customers.id })
+        .from(schema.customers)
+        .where(and(eq(schema.customers.id, customerId), eq(schema.customers.orgId, orgId)))
+        .limit(1);
+
+      if (existingCustomer.length === 0) {
+        res.status(404).json({ error: 'Customer not found', code: 'CUSTOMER_NOT_FOUND' });
+        return;
+      }
 
       const newTask = await db
         .insert(schema.tasks)
@@ -107,7 +130,11 @@ router.put(
   validateBody(updateTaskSchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
-      const { id } = req.params;
+      const id = req.params.id as string;
+      if (!uuidSchema.safeParse(id).success) {
+        res.status(400).json({ error: 'Invalid task ID format', code: 'INVALID_ID' });
+        return;
+      }
       const orgId = req.user!.org_id;
       const { title, description, dueDate, status, outcome } = req.body;
 
@@ -130,10 +157,15 @@ router.put(
         updateFields.outcome = outcome;
       }
 
+      if (Object.keys(updateFields).length === 0) {
+        res.status(400).json({ error: 'No fields provided to update', code: 'EMPTY_UPDATE' });
+        return;
+      }
+
       const updated = await db
         .update(schema.tasks)
         .set(updateFields)
-        .where(and(eq(schema.tasks.id, id as string), eq(schema.tasks.orgId, orgId)))
+        .where(and(eq(schema.tasks.id, id), eq(schema.tasks.orgId, orgId)))
         .returning();
 
       if (updated.length === 0) {
@@ -154,12 +186,16 @@ router.put(
  */
 router.delete('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { id } = req.params;
+    const id = req.params.id as string;
+    if (!uuidSchema.safeParse(id).success) {
+      res.status(400).json({ error: 'Invalid task ID format', code: 'INVALID_ID' });
+      return;
+    }
     const orgId = req.user!.org_id;
 
     const deleted = await db
       .delete(schema.tasks)
-      .where(and(eq(schema.tasks.id, id as string), eq(schema.tasks.orgId, orgId)))
+      .where(and(eq(schema.tasks.id, id), eq(schema.tasks.orgId, orgId)))
       .returning();
 
     if (deleted.length === 0) {

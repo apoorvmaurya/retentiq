@@ -1,11 +1,17 @@
 [extend]
 useDefault = true
 
-[allowlist]
-description = "Ignore example env files, test mock keys, and CI placeholder configurations"
+[[allowlists]]
+description = "Ignore example env files"
 paths = [
   '''^\.env\.example$''',
-  '''^\.env\.local\.example$''',
+  '''^\.env\.local\.example$'''
+]
+
+[[allowlists]]
+description = "Ignore placeholder/mock values in tests and CI workflows"
+condition = "AND"
+paths = [
   '''^\.github/workflows/.*''',
   '''^apps/ai-service/tests/.*''',
   '''^apps/api/src/.*\.test\.ts$''',

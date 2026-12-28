@@ -60,6 +60,7 @@ describe('Web API Utilities', () => {
 
       expect(mockFetch).toHaveBeenCalledWith('/ai-service/health', {
         headers: { 'Content-Type': 'application/json' },
+        signal: expect.any(AbortSignal),
       });
       expect(result).toEqual({ status: 'healthy' });
     });

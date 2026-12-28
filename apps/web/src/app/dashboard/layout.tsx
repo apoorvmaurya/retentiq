@@ -92,7 +92,12 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
     fetchUserData();
 
     // Check if banner was dismissed
-    const isDismissed = sessionStorage.getItem('premium_banner_dismissed');
+    let isDismissed: string | null = null;
+    try {
+      isDismissed = sessionStorage.getItem('premium_banner_dismissed');
+    } catch {
+      // Ignore restricted storage errors
+    }
     if (!isDismissed) {
       setBannerOpen(true);
     }
@@ -103,7 +108,11 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
   }, []);
 
   const handleDismissBanner = () => {
-    sessionStorage.setItem('premium_banner_dismissed', 'true');
+    try {
+      sessionStorage.setItem('premium_banner_dismissed', 'true');
+    } catch {
+      // Ignore restricted storage errors
+    }
     setBannerOpen(false);
   };
 
@@ -190,12 +199,13 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
           </div>
 
           {/* User Profile Info */}
-          <div className="flex items-center justify-center md:justify-between gap-2 p-1 border-t border-[#152347]/50 pt-3">
+          <div className="flex flex-col md:flex-row items-center justify-center md:justify-between gap-2 p-1 border-t border-[#152347]/50 pt-3">
             <div className="flex items-center gap-2 overflow-hidden">
               {userAvatar ? (
                 <img
                   src={userAvatar}
                   alt="User Avatar"
+                  onError={() => setUserAvatar('')}
                   className="w-7.5 h-7.5 rounded-full object-cover border border-cyan-400/30 shrink-0"
                 />
               ) : (
@@ -226,9 +236,10 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
         {isGuestUser && (
           <div className="relative z-30 bg-linear-to-r from-cyan-950/90 via-slate-900/90 to-indigo-950/90 border-b border-cyan-500/30 px-4 py-2 flex items-center justify-between gap-3 text-xs text-slate-200 shrink-0 shadow-sm">
             <div className="flex items-center gap-2 overflow-hidden">
-              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-400/20 border border-cyan-400/40 text-[10px] font-extrabold text-cyan-300 uppercase tracking-wider shrink-0">
-                <Zap className="w-3 h-3 text-cyan-400 fill-current" />
-                Guest Recruiter Demo
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-cyan-400/20 border border-cyan-400/40 text-[10px] font-extrabold text-cyan-300 uppercase tracking-wider shrink-0 whitespace-nowrap">
+                <Zap className="w-3 h-3 text-cyan-400 fill-current shrink-0" />
+                <span className="sm:hidden">Guest Demo</span>
+                <span className="hidden sm:inline">Guest Recruiter Demo</span>
               </span>
               <span className="truncate text-slate-300 hidden sm:inline">
                 Active sample workspace pre-seeded with 50 live accounts across all risk tiers.

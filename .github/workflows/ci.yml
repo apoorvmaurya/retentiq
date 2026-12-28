@@ -6,6 +6,13 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   lint-and-typecheck:
     name: Lint & Typecheck
@@ -71,7 +78,7 @@ jobs:
           --health-retries 5
     env:
       DATABASE_URL: 'postgresql://postgres:postgrespassword@localhost:5432/retentiq_test'
-      ENCRYPTION_SECRET: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
+      ENCRYPTION_KEY: '0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'
       SUPABASE_URL: 'https://test.supabase.co'
       SUPABASE_SERVICE_ROLE_KEY: 'test-key'
     steps:
@@ -107,12 +114,12 @@ jobs:
 
       - name: Install Dependencies
         run: |
-          python -m pip install --upgrade pip
           pip install -r apps/ai-service/requirements.txt
-          pip install pytest pytest-cov pytest-asyncio ruff
 
-      - name: Run Ruff Linter
-        run: ruff check apps/ai-service
+      - name: Run Ruff Linter & Format Check
+        run: |
+          ruff check apps/ai-service
+          ruff format --check apps/ai-service
 
       - name: Run Pytest with Coverage Gate (70% min)
         run: pytest apps/ai-service/tests -v --cov=apps/ai-service --cov-report=term-missing --cov-fail-under=70
@@ -143,7 +150,7 @@ jobs:
         env:
           NEXT_PUBLIC_SUPABASE_URL: 'https://placeholder.supabase.co'
           NEXT_PUBLIC_SUPABASE_ANON_KEY: 'mock-anon-key-placeholder'
-          NEXT_PUBLIC_API_URL: 'http://localhost:4000'
+          NEXT_PUBLIC_API_URL: 'http://localhost:4000/api'
 
       - name: Run Lighthouse Audit
         continue-on-error: true
@@ -163,4 +170,4 @@ jobs:
         run: cp .env.example .env.local
 
       - name: Verify Docker Compose Build
-        run: docker compose build
+        run: docker compose --env-file .env.local build

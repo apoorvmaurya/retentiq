@@ -85,22 +85,13 @@ export default function CustomersPage() {
       if (riskFilter !== 'all') {
         params.append('risk_tier', riskFilter);
       }
+      if (searchQuery.trim()) {
+        params.append('search', searchQuery.trim());
+      }
 
       const res = await fetchFromApi(`/customers?${params.toString()}`);
 
-      // Filter by name/company on the client side if searched
-      let data = res.data || [];
-      if (searchQuery) {
-        const query = searchQuery.toLowerCase();
-        data = data.filter(
-          (c: any) =>
-            c.name.toLowerCase().includes(query) ||
-            c.company.toLowerCase().includes(query) ||
-            c.email.toLowerCase().includes(query),
-        );
-      }
-
-      setCustomers(data);
+      setCustomers(res.data || []);
       setTotalCount(res.total || 0);
       setUsingDemoFallback(false);
     } catch (err: any) {
@@ -237,6 +228,7 @@ export default function CustomersPage() {
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-slate-500" />
           <input
             type="text"
+            aria-label="Search customers by company or name"
             placeholder="Search company or name..."
             value={searchVal}
             onChange={(e) => setSearchVal(e.target.value)}
@@ -356,6 +348,9 @@ export default function CustomersPage() {
                   return (
                     <motion.tr
                       key={cust.id}
+                      tabIndex={0}
+                      role="link"
+                      aria-label={`View customer ${cust.company}`}
                       animate={
                         updatedRowId === cust.id
                           ? { backgroundColor: 'rgba(0, 212, 255, 0.25)' }
@@ -363,7 +358,13 @@ export default function CustomersPage() {
                       }
                       transition={{ duration: 0.6 }}
                       onClick={() => router.push(`/dashboard/customers/${cust.id}`)}
-                      className="hover:bg-white/1 transition-colors cursor-pointer border-b border-white/4"
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          router.push(`/dashboard/customers/${cust.id}`);
+                        }
+                      }}
+                      className="hover:bg-white/1 focus:bg-white/5 focus:outline-none transition-colors cursor-pointer border-b border-white/4"
                     >
                       {/* Avatar Initials & Company Info */}
                       <td className="p-4 pl-6">

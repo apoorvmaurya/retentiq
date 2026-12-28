@@ -198,7 +198,13 @@ export async function completeOnboarding(data: OnboardingData) {
         }
 
         // Send email
-        const inviteLink = `${appUrl}/signup?token=${token}`;
+        const safeOrgName = data.orgName
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+        const inviteLink = `${appUrl}/signup?token=${encodeURIComponent(token)}`;
         try {
           await transporter.sendMail({
             from: process.env.SMTP_FROM || 'noreply@retentiq.io',
@@ -206,7 +212,7 @@ export async function completeOnboarding(data: OnboardingData) {
             subject: `[RetentIQ] Join your team's workspace`,
             html: `
               <div style="font-family: sans-serif; padding: 20px; color: #1e293b;">
-                <h2>You've been invited to join ${data.orgName} workspace on RetentIQ!</h2>
+                <h2>You've been invited to join ${safeOrgName} workspace on RetentIQ!</h2>
                 <p>Click the link below to sign up and accept the invite:</p>
                 <p style="margin: 24px 0;">
                   <a href="${inviteLink}" style="background-color: #4f46e5; color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: bold;">Accept Invitation</a>

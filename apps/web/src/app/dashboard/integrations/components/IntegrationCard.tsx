@@ -76,7 +76,12 @@ export function IntegrationCard({
         <div className="flex flex-col">
           <span className="text-[10px] text-slate-500">
             {isActive && lastSyncStr
-              ? `Last synced: ${new Date(lastSyncStr).toLocaleTimeString()}`
+              ? (() => {
+                  const lastSync = new Date(lastSyncStr);
+                  if (Number.isNaN(lastSync.getTime())) return 'Last synced: Unknown';
+                  const isOlderThanDay = Date.now() - lastSync.getTime() >= 24 * 60 * 60 * 1000;
+                  return `Last synced: ${isOlderThanDay ? lastSync.toLocaleString() : lastSync.toLocaleTimeString()}`;
+                })()
               : 'No active connection'}
           </span>
         </div>

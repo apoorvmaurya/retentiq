@@ -247,7 +247,9 @@ function LoginForm() {
     } else {
       if (token) {
         try {
-          await fetchFromApi('/users/invites/accept/' + token, { method: 'POST' });
+          await fetchFromApi(`/users/invites/accept/${encodeURIComponent(token)}`, {
+            method: 'POST',
+          });
         } catch (err) {
           console.error('Failed to accept invite on login:', err);
         }
@@ -262,7 +264,7 @@ function LoginForm() {
     setErrorMsg('');
     const supabase = createClient();
     const redirectTo = token
-      ? `${window.location.origin}/auth/callback?next=/dashboard&token=${token}`
+      ? `${window.location.origin}/auth/callback?next=/dashboard&token=${encodeURIComponent(token)}`
       : `${window.location.origin}/auth/callback`;
 
     const { error } = await supabase.auth.signInWithOAuth({

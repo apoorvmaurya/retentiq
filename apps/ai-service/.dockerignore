@@ -4,3 +4,14 @@ __pycache__
 *.pyo
 .pytest_cache
 tests
+.env
+.env.*
+.git
+*.log
+*.md
+*.csv
+*.pem
+*.key
+*.p12
+pytest.ini
+pyproject.toml

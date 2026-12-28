@@ -291,6 +291,7 @@ export async function checkAndDeliverAlerts(): Promise<void> {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify(slackPayload),
+                  signal: AbortSignal.timeout(10000),
                 });
 
                 if (slackRes.ok) {
@@ -307,22 +308,44 @@ export async function checkAndDeliverAlerts(): Promise<void> {
 
             if (alertConfig.notifyEmail) {
               try {
-                const emailHtml = `
+                const escapeHtml = (val: string) =>
+                  val
+                    .replace(/&/g, '&amp;')
+                    .replace(/</g, '&lt;')
+                    .replace(/>/g, '&gt;')
+                    .replace(/"/g, '&quot;')
+                    .replace(/'/g, '&#39;');
+
+                const safeName = escapeHtml(String(customer.name || ''));
+                const safeCompany = escapeHtml(String(customer.company || ''));
+                const safeRuleName = escapeHtml(String(rule.name || ''));
+                const safeReason = escapeHtml(String(evaluation.reason || 'Conditions met.'));
+
+                const orgRecipients = await db
+                  .select({ email: schema.users.email })
+                  .from(schema.users)
+                  .where(eq(schema.users.orgId, org.id));
+                const toEmails = orgRecipients
+                  .map((u) => u.email)
+                  .filter((e): e is string => Boolean(e));
+
+                if (toEmails.length > 0) {
+                  const emailHtml = `
                   <!DOCTYPE html>
                   <html>
                   <body style="font-family: sans-serif; background-color: #F8FAFC; padding: 20px; color: #1E293B;">
                     <div style="background-color: #FFFFFF; border-radius: 12px; border: 1px solid #E2E8F0; padding: 32px; max-width: 550px; margin: 0 auto;">
                       <div style="font-size: 20px; font-weight: bold; color: ${priorityColor}; margin-bottom: 24px; border-bottom: 1px solid #F1F5F9; padding-bottom: 16px;">
-                        ${slackEmoji} RetentIQ Alert (${evaluation.priority.toUpperCase()})
+                        ${slackEmoji} RetentIQ Alert (${escapeHtml(evaluation.priority.toUpperCase())})
                       </div>
                       <div style="font-size: 16px; font-weight: bold; margin-bottom: 20px;">
-                        ${customer.name} from <strong>${customer.company}</strong> has triggered an alert.
+                        ${safeName} from <strong>${safeCompany}</strong> has triggered an alert.
                       </div>
                       <div style="font-size: 12px; text-transform: uppercase; color: #64748B; font-weight: bold;">
                         Rule Triggered
                       </div>
                       <div style="font-size: 15px; margin-top: 4px; margin-bottom: 20px; font-weight: bold;">
-                        ${rule.name}
+                        ${safeRuleName}
                       </div>
                       <div style="font-size: 12px; text-transform: uppercase; color: #64748B; font-weight: bold;">
                         Current Health Score
@@ -334,9 +357,9 @@ export async function checkAndDeliverAlerts(): Promise<void> {
                         Reason
                       </div>
                       <p style="font-size: 14px; color: #475569; margin-top: 4px; margin-bottom: 24px;">
-                        ${evaluation.reason || 'Conditions met.'}
+                        ${safeReason}
                       </p>
-                      <a href="${dashboardUrl}" style="display: inline-block; background-color: #0F172A; color: #FFFFFF; font-weight: bold; font-size: 13px; padding: 12px 24px; border-radius: 8px; text-decoration: none;">
+                      <a href="${escapeHtml(dashboardUrl)}" style="display: inline-block; background-color: #0F172A; color: #FFFFFF; font-weight: bold; font-size: 13px; padding: 12px 24px; border-radius: 8px; text-decoration: none;">
                         View in Dashboard &rarr;
                       </a>
                     </div>
@@ -344,14 +367,15 @@ export async function checkAndDeliverAlerts(): Promise<void> {
                   </html>
                 `;
 
-                await transporter.sendMail({
-                  from: process.env.SMTP_FROM || 'noreply@retentiq.io',
-                  to: customer.email,
-                  subject: `[RetentIQ ${evaluation.priority.toUpperCase()}] Churn Risk: ${customer.company}`,
-                  html: emailHtml,
-                });
+                  await transporter.sendMail({
+                    from: process.env.SMTP_FROM || 'noreply@retentiq.io',
+                    to: toEmails.join(', '),
+                    subject: `[RetentIQ ${evaluation.priority.toUpperCase()}] Churn Risk: ${customer.company}`,
+                    html: emailHtml,
+                  });
 
-                channelsDelivered.email = true;
+                  channelsDelivered.email = true;
+                }
               } catch (emailErr: unknown) {
                 logger.error({ err: toAppError(emailErr) }, `[AlertWorker] Email alert failed`);
               }
@@ -620,6 +644,7 @@ export async function sendWeeklyEmailDigest(): Promise<void> {
     for (const org of orgs) {
       const criticalAccounts = await db
         .select({
+          id: schema.customers.id,
           name: schema.customers.name,
           company: schema.customers.company,
           score: schema.healthScores.score,
@@ -636,7 +661,7 @@ export async function sendWeeklyEmailDigest(): Promise<void> {
 
       const uniqueCriticalMap = new Map<string, (typeof criticalAccounts)[0]>();
       for (const row of criticalAccounts) {
-        if (!uniqueCriticalMap.has(row.name)) uniqueCriticalMap.set(row.name, row);
+        if (!uniqueCriticalMap.has(row.id)) uniqueCriticalMap.set(row.id, row);
       }
       const uniqueCriticalList = Array.from(uniqueCriticalMap.values());
 
@@ -645,6 +670,7 @@ export async function sendWeeklyEmailDigest(): Promise<void> {
           name: schema.customers.name,
           company: schema.customers.company,
           revenueSaved: schema.retentionActions.revenueSaved,
+          outcome: schema.retentionActions.outcome,
         })
         .from(schema.retentionActions)
         .innerJoin(schema.customers, eq(schema.retentionActions.customerId, schema.customers.id))
@@ -658,12 +684,20 @@ export async function sendWeeklyEmailDigest(): Promise<void> {
       const members = await db.select().from(schema.users).where(eq(schema.users.orgId, org.id));
       if (members.length === 0) continue;
 
+      const escapeHtml = (val: string) =>
+        val
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+
       const criticalRowsHtml =
         uniqueCriticalList.length > 0
           ? uniqueCriticalList
               .map(
                 (c) =>
-                  `<tr><td style="padding: 8px; border-bottom: 1px solid #E2E8F0;">${c.name} (${c.company})</td><td style="padding: 8px; border-bottom: 1px solid #E2E8F0; color: #EF4444; font-weight: bold;">${c.score}</td></tr>`,
+                  `<tr><td style="padding: 8px; border-bottom: 1px solid #E2E8F0;">${escapeHtml(String(c.name || ''))} (${escapeHtml(String(c.company || ''))})</td><td style="padding: 8px; border-bottom: 1px solid #E2E8F0; color: #EF4444; font-weight: bold;">${Number(c.score)}</td></tr>`,
               )
               .join('')
           : '<tr><td colspan="2" style="padding: 8px; color: #64748B;">No new Critical accounts this week! 🎉</td></tr>';
@@ -671,10 +705,15 @@ export async function sendWeeklyEmailDigest(): Promise<void> {
       const improvementRowsHtml =
         improvements.length > 0
           ? improvements
-              .map(
-                (c) =>
-                  `<tr><td style="padding: 8px; border-bottom: 1px solid #E2E8F0;">${c.name} (${c.company})</td><td style="padding: 8px; border-bottom: 1px solid #E2E8F0; color: #10B981; font-weight: bold;">$${c.revenueSaved} saved</td></tr>`,
-              )
+              .map((c) => {
+                const savedVal = Number(c.revenueSaved || 0);
+                const outcomeLabel =
+                  c.outcome === 'saved' && savedVal > 0
+                    ? `$${savedVal.toLocaleString()} saved`
+                    : `${c.outcome || 'recorded'}`;
+                const outcomeColor = c.outcome === 'saved' ? '#10B981' : '#64748B';
+                return `<tr><td style="padding: 8px; border-bottom: 1px solid #E2E8F0;">${escapeHtml(String(c.name || ''))} (${escapeHtml(String(c.company || ''))})</td><td style="padding: 8px; border-bottom: 1px solid #E2E8F0; color: ${outcomeColor}; font-weight: bold; text-transform: capitalize;">${escapeHtml(outcomeLabel)}</td></tr>`;
+              })
               .join('')
           : '<tr><td colspan="2" style="padding: 8px; color: #64748B;">No actions recorded.</td></tr>';
 
@@ -735,6 +774,7 @@ export async function triggerModelRetrain(): Promise<void> {
     const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
     const res = await fetch(`${aiServiceUrl}/model/retrain`, {
       method: 'POST',
+      signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) {
       throw new WorkerError(`AI Service retraining returned status ${res.status}`);

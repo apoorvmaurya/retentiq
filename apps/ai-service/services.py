@@ -26,11 +26,24 @@ settings = Settings()
 # In-memory jobs tracking
 jobs = {}
 
+MODEL_PRICING_PER_1M: dict[str, tuple[float, float]] = {
+    "openai/gpt-oss-20b": (0.075, 0.30),
+    "openai/gpt-oss-120b": (0.15, 0.60),
+    "llama-3.3-70b-versatile": (0.59, 0.79),
+    "llama-3.1-8b-instant": (0.05, 0.08),
+}
+
+
+def estimate_groq_cost(model: str, prompt_tokens: int, completion_tokens: int) -> float:
+    input_rate, output_rate = MODEL_PRICING_PER_1M.get(model, (0.15, 0.60))
+    return (prompt_tokens * input_rate + completion_tokens * output_rate) / 1_000_000.0
+
+
 GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 groq_client: AsyncGroq | None = None
 if GROQ_API_KEY and not GROQ_API_KEY.startswith("your-"):
     try:
-        groq_client = AsyncGroq(api_key=GROQ_API_KEY)
+        groq_client = AsyncGroq(api_key=GROQ_API_KEY, timeout=15.0, max_retries=0)
         logger.info("✓ Async Groq Client initialized successfully")
     except Exception as e:
         logger.error(f"Failed to initialize Groq client: {e}")
@@ -173,7 +186,13 @@ async def select_best_model():
 
 
 async def save_health_score_and_usage(
-    customer_id: str, org_id: str, validated: HealthScoreOutput, total_tokens: int, cost: float, endpoint: str
+    customer_id: str,
+    org_id: str,
+    validated: HealthScoreOutput,
+    total_tokens: int,
+    cost: float,
+    endpoint: str,
+    model_used: str | None = None,
 ):
     client = get_supabase_client()
     if not client:
@@ -211,26 +230,32 @@ async def save_health_score_and_usage(
         logger.warning(f"Failed to auto-create customer {db_cust_id}: {e}")
 
     # 3. Save to health_scores
-    client.table("health_scores").insert(
-        {
-            "customer_id": db_cust_id,
-            "org_id": db_org_id,
-            "score": validated.health_score,
-            "churn_probability": validated.churn_probability,
-            "risk_tier": validated.risk_tier,
-            "top_risk_factors": validated.top_risk_factors,
-            "recommended_action": validated.recommended_action,
-            "confidence": validated.confidence,
-        }
-    ).execute()
+    try:
+        client.table("health_scores").insert(
+            {
+                "customer_id": db_cust_id,
+                "org_id": db_org_id,
+                "score": validated.health_score,
+                "churn_probability": validated.churn_probability,
+                "risk_tier": validated.risk_tier,
+                "top_risk_factors": validated.top_risk_factors,
+                "recommended_action": validated.recommended_action,
+                "confidence": validated.confidence,
+            }
+        ).execute()
+    except Exception as e:
+        logger.error(f"Failed to persist health_score for {db_cust_id}: {e}")
 
     # 4. Save to groq_usage
-    client.table("groq_usage").insert(
-        {
-            "org_id": db_org_id,
-            "endpoint": endpoint,
-            "tokens_used": total_tokens,
-            "model": settings.MODEL_ID,
-            "cost_usd": round(cost, 6),
-        }
-    ).execute()
+    try:
+        client.table("groq_usage").insert(
+            {
+                "org_id": db_org_id,
+                "endpoint": endpoint,
+                "tokens_used": total_tokens,
+                "model": model_used or settings.MODEL_ID,
+                "cost_usd": round(cost, 6),
+            }
+        ).execute()
+    except Exception as e:
+        logger.error(f"Failed to persist groq_usage for {db_org_id}: {e}")

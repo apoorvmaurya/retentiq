@@ -47,52 +47,69 @@ export async function proxy(request: NextRequest) {
   const isAuthRoute =
     request.nextUrl.pathname === '/login' || request.nextUrl.pathname === '/signup';
 
+  const redirectWithCookies = (path: string) => {
+    const redirectResponse = NextResponse.redirect(new URL(path, request.url));
+    response.cookies.getAll().forEach((cookie) => {
+      redirectResponse.cookies.set(cookie);
+    });
+    return redirectResponse;
+  };
+
   if (isDashboardRoute) {
     if (!user) {
-      return NextResponse.redirect(new URL('/login', request.url));
+      return redirectWithCookies('/login');
     }
 
-    // Check if onboarding is complete
-    const { data: profile } = await supabase
-      .from('users')
-      .select('onboarding_complete')
-      .eq('id', user.id)
-      .maybeSingle();
+    try {
+      const { data: profile, error: profileError } = await supabase
+        .from('users')
+        .select('onboarding_complete')
+        .eq('id', user.id)
+        .maybeSingle();
 
-    if (!profile || !profile.onboarding_complete) {
-      return NextResponse.redirect(new URL('/onboarding?step=1', request.url));
+      if (!profileError && (!profile || !profile.onboarding_complete)) {
+        return redirectWithCookies('/onboarding?step=1');
+      }
+    } catch (error) {
+      console.error('Profile lookup failed in proxy middleware:', error);
     }
   }
 
   if (isOnboardingRoute) {
     if (!user) {
-      return NextResponse.redirect(new URL('/login', request.url));
+      return redirectWithCookies('/login');
     }
 
-    // If onboarding is already complete, redirect to /dashboard
-    const { data: profile } = await supabase
-      .from('users')
-      .select('onboarding_complete')
-      .eq('id', user.id)
-      .maybeSingle();
+    try {
+      const { data: profile, error: profileError } = await supabase
+        .from('users')
+        .select('onboarding_complete')
+        .eq('id', user.id)
+        .maybeSingle();
 
-    if (profile?.onboarding_complete) {
-      return NextResponse.redirect(new URL('/dashboard', request.url));
+      if (!profileError && profile?.onboarding_complete) {
+        return redirectWithCookies('/dashboard');
+      }
+    } catch (error) {
+      console.error('Profile lookup failed in proxy middleware:', error);
     }
   }
 
   if (isAuthRoute && user) {
-    // Check if onboarding is complete to redirect authenticated users
-    const { data: profile } = await supabase
-      .from('users')
-      .select('onboarding_complete')
-      .eq('id', user.id)
-      .maybeSingle();
+    try {
+      const { data: profile, error: profileError } = await supabase
+        .from('users')
+        .select('onboarding_complete')
+        .eq('id', user.id)
+        .maybeSingle();
 
-    if (profile?.onboarding_complete) {
-      return NextResponse.redirect(new URL('/dashboard', request.url));
-    } else {
-      return NextResponse.redirect(new URL('/onboarding?step=1', request.url));
+      if (!profileError) {
+        return redirectWithCookies(
+          profile?.onboarding_complete ? '/dashboard' : '/onboarding?step=1',
+        );
+      }
+    } catch (error) {
+      console.error('Profile lookup failed in proxy middleware:', error);
     }
   }
 

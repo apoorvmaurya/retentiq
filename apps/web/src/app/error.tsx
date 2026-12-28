@@ -18,41 +18,38 @@ export default function ErrorBoundary({
   const isConnectionOrColdStart =
     errorLower.includes('fetch') ||
     errorLower.includes('network') ||
-    errorLower.includes('500') ||
     errorLower.includes('502') ||
     errorLower.includes('503') ||
     errorLower.includes('504') ||
     errorLower.includes('econnrefused') ||
-    errorLower.includes('api error') ||
-    errorLower.includes('timeout') ||
-    errorLower.includes('failed to load') ||
-    !error.message;
-
-  useEffect(() => {
-    console.error('[ErrorBoundary] Captured rendering exception:', error);
-
-    // If connection/cold start, initiate a friendly auto-recovery countdown
-    if (isConnectionOrColdStart) {
-      const timer = setInterval(() => {
-        setCountdown((prev) => {
-          if (prev <= 1) {
-            clearInterval(timer);
-            handleAutoReset();
-            return 6;
-          }
-          return prev - 1;
-        });
-      }, 1000);
-
-      return () => clearInterval(timer);
-    }
-  }, [error, isConnectionOrColdStart]);
+    errorLower.includes('timeout');
 
   const handleAutoReset = () => {
     setRetrying(true);
     reset();
     setTimeout(() => setRetrying(false), 1200);
   };
+
+  useEffect(() => {
+    console.error('[ErrorBoundary] Captured rendering exception:', error);
+  }, [error]);
+
+  useEffect(() => {
+    if (!isConnectionOrColdStart || retrying) return;
+
+    const timer = setTimeout(() => {
+      if (countdown <= 1) {
+        setCountdown(6);
+        setRetrying(true);
+        reset();
+        setTimeout(() => setRetrying(false), 1200);
+      } else {
+        setCountdown((prev) => prev - 1);
+      }
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [isConnectionOrColdStart, retrying, countdown, reset]);
 
   return (
     <div className="flex min-h-screen flex-col items-center justify-center bg-[#070B16] text-slate-200 px-6 relative overflow-hidden font-sans">
@@ -114,7 +111,9 @@ export default function ErrorBoundary({
             {error.digest && <span className="text-slate-500 text-[10px]">ID: {error.digest}</span>}
           </div>
           <div className="text-cyan-300/80 truncate">
-            {error.message || 'Waiting for database handshake...'}
+            {isConnectionOrColdStart
+              ? 'Waiting for service connection...'
+              : 'An unexpected error occurred. Please try again.'}
           </div>
         </div>
 

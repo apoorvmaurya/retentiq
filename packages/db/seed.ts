@@ -23,6 +23,11 @@ const db = drizzle(client, { schema });
 import { FIRST_NAMES, LAST_NAMES, COMPANIES, ALL_FEATURES } from './seedData.js';
 
 async function main() {
+  if (process.env.NODE_ENV === 'production' && process.env.ALLOW_PROD_SEED !== 'true') {
+    throw new Error(
+      'Refusing to run destructive database seed in production. Set ALLOW_PROD_SEED=true to override.',
+    );
+  }
   console.log('🌱 Starting database seed...');
 
   // Clear existing data (in order of foreign key relationships to prevent constraint issues)

@@ -58,7 +58,7 @@ router.post(
 
         // Trigger a background bulk rescore for the affected customers
         const affectedCustomerIds = Array.from(new Set(validEvents.map((e: any) => e.customerId)));
-        const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://127.0.0.1:8000';
+        const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
         fetch(`${aiServiceUrl}/score/bulk`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -68,6 +68,7 @@ router.post(
               org_id: orgId,
             })),
           }),
+          signal: AbortSignal.timeout(15000),
         }).catch((err) => {
           console.error('[EventsIngest] Failed to trigger background bulk rescoring:', err);
         });
@@ -80,6 +81,8 @@ router.post(
   },
 );
 
+const uuidSchema = z.string().uuid();
+
 /**
  * GET /api/events/:customer_id
  * Paginated event stream for a customer with cursor-based pagination.
@@ -89,6 +92,10 @@ router.post(
 router.get('/:customer_id', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const customer_id = req.params.customer_id as string;
+    if (!uuidSchema.safeParse(customer_id).success) {
+      res.status(400).json({ error: 'Invalid customer ID format', code: 'INVALID_ID' });
+      return;
+    }
     const orgId = req.user!.org_id;
     const limit = Math.min(200, Math.max(1, parseInt(req.query.limit as string) || 50));
     const beforeCursor = req.query.before_cursor as string | undefined;
@@ -96,7 +103,12 @@ router.get('/:customer_id', async (req: Request, res: Response, next: NextFuncti
     const conditions = [eq(schema.events.customerId, customer_id), eq(schema.events.orgId, orgId)];
 
     if (beforeCursor) {
-      conditions.push(lt(schema.events.occurredAt, new Date(beforeCursor)));
+      const cursorDate = new Date(beforeCursor);
+      if (Number.isNaN(cursorDate.getTime())) {
+        res.status(400).json({ error: 'Invalid before_cursor timestamp', code: 'INVALID_CURSOR' });
+        return;
+      }
+      conditions.push(lt(schema.events.occurredAt, cursorDate));
     }
 
     const eventsList = await db

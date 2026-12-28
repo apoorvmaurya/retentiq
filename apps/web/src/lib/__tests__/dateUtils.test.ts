@@ -7,11 +7,11 @@ describe('Date Utilities', () => {
   });
 
   describe('timeAgo', () => {
-    it('should return "Just now" for null, undefined, or empty string', () => {
-      expect(timeAgo(null)).toBe('Just now');
-      expect(timeAgo(undefined)).toBe('Just now');
-      expect(timeAgo('')).toBe('Just now');
-      expect(timeAgo('invalid-date')).toBe('Just now');
+    it('should return "Never" for null, undefined, or empty string and "Unknown" for invalid date', () => {
+      expect(timeAgo(null)).toBe('Never');
+      expect(timeAgo(undefined)).toBe('Never');
+      expect(timeAgo('')).toBe('Never');
+      expect(timeAgo('invalid-date')).toBe('Unknown');
     });
 
     it('should return relative minutes ago', () => {

@@ -10,7 +10,17 @@ const router = Router();
 
 const updateProfileSchema = z.object({
   name: z.string().max(100).optional(),
-  avatar_url: z.string().optional(),
+  avatar_url: z
+    .string()
+    .max(1_200_000)
+    .refine(
+      (val) =>
+        val === '' ||
+        val.startsWith('https://') ||
+        /^data:image\/(png|jpeg|webp);base64,/i.test(val),
+      'Avatar URL must be an HTTPS URL or PNG/JPEG/WebP data URI',
+    )
+    .optional(),
 });
 
 /**
@@ -301,6 +311,13 @@ router.post('/invites/accept/:token', async (req: Request, res: Response, next: 
         .set({ status: 'expired' })
         .where(eq(schema.invites.id, invite.id));
       res.status(410).json({ error: 'Invite token has expired', code: 'INVITE_EXPIRED' });
+      return;
+    }
+
+    if (invite.email.toLowerCase() !== email.toLowerCase()) {
+      res
+        .status(403)
+        .json({ error: 'This invitation belongs to a different email address', code: 'FORBIDDEN' });
       return;
     }
 

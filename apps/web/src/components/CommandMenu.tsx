@@ -153,7 +153,7 @@ export default function CommandMenu() {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       // Toggle Command Menu via Cmd+K or Ctrl+K
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setIsOpen((prev) => !prev);
         return;
@@ -171,6 +171,7 @@ export default function CommandMenu() {
       // Navigate down via ArrowDown
       if (e.key === 'ArrowDown') {
         e.preventDefault();
+        if (filteredItems.length === 0) return;
         setActiveIndex((prev) => (prev + 1) % filteredItems.length);
         return;
       }
@@ -178,6 +179,7 @@ export default function CommandMenu() {
       // Navigate up via ArrowUp
       if (e.key === 'ArrowUp') {
         e.preventDefault();
+        if (filteredItems.length === 0) return;
         setActiveIndex((prev) => (prev - 1 + filteredItems.length) % filteredItems.length);
         return;
       }
@@ -233,6 +235,9 @@ export default function CommandMenu() {
               exit={{ opacity: 0, scale: 0.95, y: -20 }}
               transition={{ duration: 0.25, ease: [0.16, 1, 0.3, 1] }}
               ref={containerRef}
+              role="dialog"
+              aria-modal="true"
+              aria-label="Command palette"
               className="w-full max-w-xl rounded-2xl glass-panel overflow-hidden border border-white/[0.08] shadow-[0_32px_64px_rgba(0,0,0,0.8)]"
             >
               {/* Search Header */}

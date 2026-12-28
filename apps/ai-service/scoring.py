@@ -1,5 +1,6 @@
 import json
 import logging
+import math
 
 from classifier import ChurnClassifier
 from schemas import (
@@ -13,7 +14,25 @@ logger = logging.getLogger("ai-service.scoring")
 classifier = ChurnClassifier()
 
 
-def clean_and_parse_json(content: str) -> dict:
+def _safe_float(val, default: float) -> float:
+    try:
+        parsed = float(val)
+        return parsed if math.isfinite(parsed) else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _safe_int(val, default: int) -> int:
+    try:
+        parsed = float(val)
+        return int(parsed) if math.isfinite(parsed) else default
+    except (TypeError, ValueError):
+        return default
+
+
+def clean_and_parse_json(content: str | None) -> dict:
+    if not content or not isinstance(content, str):
+        raise ValueError("Empty or non-string JSON content")
     content = content.strip()
     if "```" in content:
         start_idx = content.find("```")
@@ -31,27 +50,36 @@ def clean_and_parse_json(content: str) -> dict:
 
 
 def clamp_health_data(data: dict) -> HealthScoreOutput:
-    hs = int(data.get("health_score", data.get("score", 50)))
+    hs = _safe_int(data.get("health_score", data.get("score", 50)), 50)
     hs = max(0, min(100, hs))
 
-    cp = float(data.get("churn_probability", 0.50))
+    cp = _safe_float(data.get("churn_probability", 0.50), 0.50)
     cp = max(0.0, min(1.0, cp))
 
-    rt = str(data.get("risk_tier", "medium")).lower().strip()
+    rt = str(data.get("risk_tier") or "").lower().strip()
     if rt not in ("low", "medium", "high", "critical"):
-        rt = "medium"
+        if hs >= 80:
+            rt = "low"
+        elif hs >= 50:
+            rt = "medium"
+        elif hs >= 25:
+            rt = "high"
+        else:
+            rt = "critical"
 
     trf = data.get("top_risk_factors", [])
     if not isinstance(trf, list):
         trf = [str(trf)]
     trf = [str(t).strip() for t in trf if t]
+    fallback_factor = "Healthy engagement signals" if hs >= 80 else "Under-utilization of features"
     while len(trf) < 3:
-        trf.append("Under-utilization of features")
+        trf.append(fallback_factor)
     trf = trf[:3]
 
-    ra = str(data.get("recommended_action", "Reach out to verify customer status.")).strip()
+    raw_ra = data.get("recommended_action")
+    ra = str(raw_ra).strip() if raw_ra is not None and str(raw_ra).strip() else "Reach out to verify customer status."
 
-    conf = float(data.get("confidence", 0.8))
+    conf = _safe_float(data.get("confidence", 0.8), 0.8)
     conf = max(0.0, min(1.0, conf))
 
     return HealthScoreOutput(
@@ -199,31 +227,43 @@ def apply_score_weights(base_score: int, features: FeatureDict, weights: dict | 
             "onboarding_time_weight": 5,
         }
 
-    login_30d_comp = min(100.0, features.login_frequency_30d * 100.0)
-    login_14d_comp = min(100.0, features.login_frequency_14d * 100.0)
-    login_7d_comp = min(100.0, features.login_frequency_7d * 100.0)
-    feat_comp = min(100.0, features.feature_adoption_score * 100.0)
-    trend_comp = min(100.0, max(0.0, (features.usage_trend + 1.0) / 2.0 * 100.0))
+    def _w(key: str, default: float) -> float:
+        raw = weights.get(key)
+        return max(0.0, _safe_float(raw, default)) if raw is not None else default
+
+    login_30d_comp = max(0.0, min(100.0, features.login_frequency_30d * 100.0))
+    login_14d_comp = max(0.0, min(100.0, features.login_frequency_14d * 100.0))
+    login_7d_comp = max(0.0, min(100.0, features.login_frequency_7d * 100.0))
+    feat_comp = max(0.0, min(100.0, features.feature_adoption_score * 100.0))
+    clamped_trend = max(-1.0, min(1.0, _safe_float(features.usage_trend, 0.0)))
+    trend_comp = (clamped_trend + 1.0) / 2.0 * 100.0
     days_comp = max(0.0, min(100.0, (30.0 - features.days_since_last_login) / 30.0 * 100.0))
     support_vol_comp = max(0.0, min(100.0, (10.0 - features.support_ticket_volume) / 10.0 * 100.0))
-    support_sent_comp = min(100.0, max(0.0, (features.support_sentiment_score + 1.0) / 2.0 * 100.0))
+    support_sent_comp = max(0.0, min(100.0, (features.support_sentiment_score + 1.0) / 2.0 * 100.0))
     billing_comp = max(0.0, min(100.0, (3.0 - features.billing_events) / 3.0 * 100.0))
-    onboarding_comp = max(0.0, min(100.0, (30.0 - features.onboarding_time) / 30.0 * 100.0))
+    # Neutral score (50) when onboarding_time is unset (0.0) so inactive accounts aren't scored 100
+    onboarding_comp = (
+        50.0
+        if features.onboarding_time <= 0.0
+        else max(0.0, min(100.0, (30.0 - features.onboarding_time) / 30.0 * 100.0))
+    )
 
-    w_login_30d = float(weights.get("login_frequency_30d_weight", 15) or 15)
-    w_login_14d = float(weights.get("login_frequency_14d_weight", 10) or 10)
-    w_login_7d = float(weights.get("login_frequency_7d_weight", 10) or 10)
-    w_feat = float(weights.get("feature_adoption_weight", 20) or 20)
-    w_trend = float(weights.get("usage_trend_weight", 15) or 15)
-    w_support_vol = float(weights.get("support_volume_weight", 10) or 10)
-    w_support_sent = float(weights.get("support_sentiment_weight", 5) or 5)
-    w_billing = float(weights.get("billing_events_weight", 10) or 10)
-    w_onboarding = float(weights.get("onboarding_time_weight", 5) or 5)
+    w_login_30d = _w("login_frequency_30d_weight", 15.0)
+    w_login_14d = _w("login_frequency_14d_weight", 10.0)
+    w_login_7d = _w("login_frequency_7d_weight", 10.0)
+    w_days = (w_login_30d + w_login_14d + w_login_7d) / 3.0
+    w_feat = _w("feature_adoption_weight", 20.0)
+    w_trend = _w("usage_trend_weight", 15.0)
+    w_support_vol = _w("support_volume_weight", 10.0)
+    w_support_sent = _w("support_sentiment_weight", 5.0)
+    w_billing = _w("billing_events_weight", 10.0)
+    w_onboarding = _w("onboarding_time_weight", 5.0)
 
     total_weight = (
         w_login_30d
         + w_login_14d
         + w_login_7d
+        + w_days
         + w_feat
         + w_trend
         + w_support_vol
@@ -232,15 +272,15 @@ def apply_score_weights(base_score: int, features: FeatureDict, weights: dict | 
         + w_onboarding
     )
     if total_weight <= 0:
-        total_weight = 100.0
+        return max(0, min(100, int(base_score)))
 
     weighted_sum = (
         login_30d_comp * w_login_30d
         + login_14d_comp * w_login_14d
         + login_7d_comp * w_login_7d
+        + days_comp * w_days
         + feat_comp * w_feat
         + trend_comp * w_trend
-        + days_comp * ((w_login_30d + w_login_14d + w_login_7d) / 3.0)
         + support_vol_comp * w_support_vol
         + support_sent_comp * w_support_sent
         + billing_comp * w_billing

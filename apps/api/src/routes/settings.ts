@@ -113,7 +113,7 @@ router.post(
         .where(eq(schema.customers.orgId, orgId));
 
       if (customers.length > 0) {
-        const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://127.0.0.1:8000';
+        const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
         fetch(`${aiServiceUrl}/score/bulk`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -123,6 +123,7 @@ router.post(
               org_id: orgId,
             })),
           }),
+          signal: AbortSignal.timeout(15000),
         }).catch((err) => {
           console.error('[SettingsRoute] Failed to trigger background bulk rescoring:', err);
         });

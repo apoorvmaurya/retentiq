@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { validateBody } from '../middleware/validate.js';
 
 const router = Router();
+const uuidSchema = z.string().uuid();
 
 const playbookStepSchema = z.object({
   step: z.number().int().positive(),
@@ -69,7 +70,7 @@ router.post(
           orgId,
           name,
           triggerType: triggerType || 'manual',
-          triggerThreshold: triggerThreshold || 40,
+          triggerThreshold: triggerThreshold ?? 40,
           steps: steps || [],
           isActive: isActive !== undefined ? isActive : true,
         })
@@ -92,6 +93,10 @@ router.put(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const id = req.params.id as string;
+      if (!uuidSchema.safeParse(id).success) {
+        res.status(400).json({ error: 'Invalid playbook ID format', code: 'INVALID_ID' });
+        return;
+      }
       const orgId = req.user!.org_id;
       const { name, triggerType, triggerThreshold, steps, isActive } = req.body;
 
@@ -101,6 +106,11 @@ router.put(
       if (triggerThreshold !== undefined) updateFields.triggerThreshold = triggerThreshold;
       if (steps !== undefined) updateFields.steps = steps;
       if (isActive !== undefined) updateFields.isActive = isActive;
+
+      if (Object.keys(updateFields).length === 0) {
+        res.status(400).json({ error: 'No fields provided to update', code: 'EMPTY_UPDATE' });
+        return;
+      }
 
       const updated = await db
         .update(schema.playbooks)
@@ -130,6 +140,10 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const id = req.params.id as string;
+      if (!uuidSchema.safeParse(id).success) {
+        res.status(400).json({ error: 'Invalid playbook ID format', code: 'INVALID_ID' });
+        return;
+      }
       const orgId = req.user!.org_id;
       const { customerId } = req.body;
 
@@ -158,48 +172,51 @@ router.post(
       }
 
       const mrr = customer[0].mrr;
+      const steps = playbook[0].steps as Array<{
+        step?: number;
+        headline?: string;
+        title?: string;
+        detail?: string;
+        description?: string;
+      }>;
 
-      // 3. Create retention action
-      const retentionAction = await db
-        .insert(schema.retentionActions)
-        .values({
-          orgId,
-          customerId,
-          actionType: playbook[0].name,
-          outcome: 'in_progress',
-          revenueSaved: mrr,
-        })
-        .returning();
+      const { retentionAction, createdTasks } = await db.transaction(async (tx) => {
+        const [action] = await tx
+          .insert(schema.retentionActions)
+          .values({
+            orgId,
+            customerId,
+            actionType: playbook[0].name,
+            outcome: 'in_progress',
+            revenueSaved: mrr,
+          })
+          .returning();
 
-      // 4. Create tasks for all playbook steps
-      const steps = playbook[0].steps as Array<{ step: number; headline: string; detail: string }>;
-      const createdTasks = [];
-
-      if (steps && steps.length > 0) {
-        // 7 days from now for due date
-        const dueDate = new Date();
-        dueDate.setDate(dueDate.getDate() + 7);
-
-        for (const step of steps) {
-          const t = await db
+        let newTasks: (typeof schema.tasks.$inferSelect)[] = [];
+        if (steps && steps.length > 0) {
+          const dueDate = new Date();
+          dueDate.setDate(dueDate.getDate() + 7);
+          newTasks = await tx
             .insert(schema.tasks)
-            .values({
-              orgId,
-              customerId,
-              title: `${playbook[0].name}: ${step.headline}`,
-              description: step.detail,
-              dueDate,
-              status: 'pending',
-            })
+            .values(
+              steps.map((step) => ({
+                orgId,
+                customerId,
+                title: `${playbook[0].name}: ${step.headline || step.title || 'Follow up'}`,
+                description: step.detail || step.description || '',
+                dueDate,
+                status: 'pending' as const,
+              })),
+            )
             .returning();
-          createdTasks.push(t[0]);
         }
-      }
+        return { retentionAction: action, createdTasks: newTasks };
+      });
 
       res.json({
         success: true,
         message: `Executed playbook ${playbook[0].name} for customer ${customer[0].name}`,
-        retentionAction: retentionAction[0],
+        retentionAction,
         tasks: createdTasks,
       });
     } catch (err) {

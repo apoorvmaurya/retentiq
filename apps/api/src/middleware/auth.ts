@@ -34,13 +34,17 @@ declare global {
   }
 }
 
+const PUBLIC_WEBHOOK_PATH_RE =
+  /^\/integrations\/(?:stripe|intercom|segment|hubspot|salesforce)\/webhook(?:\/[^/]+)?\/?$/;
+const INVITE_ACCEPT_PATH_RE = /^\/users\/invites\/accept\/[^/]+\/?$/;
+
 export async function verifySupabaseJWT(
   req: Request,
   res: Response,
   next: NextFunction,
 ): Promise<void> {
-  // Bypass JWT verification for public webhooks
-  if (req.path.includes('/webhook') || req.originalUrl.includes('/webhook')) {
+  // Bypass JWT verification strictly for public webhook route paths (never query strings)
+  if (PUBLIC_WEBHOOK_PATH_RE.test(req.path)) {
     next();
     return;
   }
@@ -80,7 +84,7 @@ export async function verifySupabaseJWT(
           return;
         }
 
-        if (req.path.includes('/invites/accept/') || req.originalUrl.includes('/invites/accept/')) {
+        if (req.method === 'POST' && INVITE_ACCEPT_PATH_RE.test(req.path)) {
           req.user = { id: user.id, org_id: '', email: user.email };
           next();
           return;
@@ -93,11 +97,10 @@ export async function verifySupabaseJWT(
     }
   }
 
-  // Development fallback: attach the first available org (only in dev/test mode)
+  // Development fallback: attach the first available org (strictly in explicit test or dev+opt-in mode)
   if (
-    process.env.NODE_ENV === 'development' ||
     process.env.NODE_ENV === 'test' ||
-    !process.env.NODE_ENV
+    (process.env.NODE_ENV === 'development' && process.env.ALLOW_DEV_AUTH_BYPASS === 'true')
   ) {
     try {
       const orgs = await db.select().from(schema.organizations).limit(1);

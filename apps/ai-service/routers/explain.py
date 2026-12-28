@@ -8,6 +8,7 @@ from prompts import get_explanation_system_prompt, get_relevant_features
 from scoring import classifier, clean_and_parse_json
 from services import (
     call_groq_with_retry,
+    estimate_groq_cost,
     get_groq_client,
     get_supabase_client,
     settings,
@@ -117,11 +118,12 @@ async def explain_customer(customer_id: str):
                 try:
                     parsed = clean_and_parse_json(explanation)
                     if isinstance(parsed, dict) and "explanation" in parsed:
-                        explanation = parsed["explanation"]
+                        explanation = str(parsed["explanation"]).strip()
                 except Exception:
                     pass
 
-            explanation = explanation.strip("\"'").strip()
+            if len(explanation) >= 2 and explanation[0] == explanation[-1] and explanation[0] in ('"', "'"):
+                explanation = explanation[1:-1].strip()
 
             model_used = settings.MODEL_ID
             if not explanation:
@@ -138,10 +140,11 @@ async def explain_customer(customer_id: str):
 
             if org_id:
                 try:
-                    prompt_tokens = getattr(response.usage, "prompt_tokens", 0)
-                    completion_tokens = getattr(response.usage, "completion_tokens", 0)
+                    usage = getattr(response, "usage", None)
+                    prompt_tokens = getattr(usage, "prompt_tokens", None) or 0
+                    completion_tokens = getattr(usage, "completion_tokens", None) or 0
                     total_tokens = prompt_tokens + completion_tokens
-                    cost = (prompt_tokens * 0.59 / 1000000) + (completion_tokens * 0.79 / 1000000)
+                    cost = estimate_groq_cost(settings.MODEL_ID, prompt_tokens, completion_tokens)
 
                     supabase_client.table("groq_usage").insert(
                         {
@@ -170,4 +173,4 @@ async def explain_customer(customer_id: str):
         raise
     except Exception as e:
         logger.error(f"Error generating explanation for customer {customer_id}: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        raise HTTPException(status_code=500, detail="Failed to generate explanation") from e

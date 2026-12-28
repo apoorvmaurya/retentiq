@@ -16,8 +16,9 @@ export async function fetchFromApi(
   } = await supabase.auth.getSession();
   const token = session?.access_token;
 
+  const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
   const headers: Record<string, string> = {
-    'Content-Type': 'application/json',
+    ...(isFormData ? {} : { 'Content-Type': 'application/json' }),
     ...(options.headers as any),
   };
 
@@ -25,27 +26,35 @@ export async function fetchFromApi(
     headers['Authorization'] = `Bearer ${token}`;
   }
 
-  let baseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api';
-  if (!baseUrl.endsWith('/api') && !baseUrl.endsWith('/api/')) {
-    baseUrl = baseUrl.replace(/\/$/, '') + '/api';
+  let baseUrl = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api').replace(
+    /\/+$/,
+    '',
+  );
+  if (!baseUrl.endsWith('/api')) {
+    baseUrl = `${baseUrl}/api`;
   }
 
+  const normalizedEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+  const method = (options.method || 'GET').toUpperCase();
+  const isIdempotent = method === 'GET' || method === 'HEAD';
+
   let slowTimer: NodeJS.Timeout | null = null;
-  if (typeof window !== 'undefined') {
+  if (typeof window !== 'undefined' && retries === 0) {
     slowTimer = setTimeout(() => {
       window.dispatchEvent(new CustomEvent('retentiq-db-slow-query', { detail: { endpoint } }));
     }, 2500);
   }
 
   try {
-    const response = await fetch(`${baseUrl}${endpoint}`, {
+    const response = await fetch(`${baseUrl}${normalizedEndpoint}`, {
       ...options,
       headers,
     });
 
     if (!response.ok) {
-      // In non-test environments, retry gateway cold-start errors once (502/503/504)
+      // Retry gateway cold-start errors once only for idempotent requests
       if (
+        isIdempotent &&
         (response.status === 502 || response.status === 503 || response.status === 504) &&
         retries < 1 &&
         process.env.NODE_ENV !== 'test'
@@ -53,7 +62,16 @@ export async function fetchFromApi(
         await new Promise((resolve) => setTimeout(resolve, 1500));
         return fetchFromApi(endpoint, options, retries + 1);
       }
-      throw new Error(`API error: ${response.status}`);
+      let message = `API error: ${response.status}`;
+      try {
+        const errBody = await response.json();
+        if (errBody?.error && typeof errBody.error === 'string') {
+          message = errBody.error;
+        }
+      } catch {
+        // Ignore non-JSON error body
+      }
+      throw new Error(message);
     }
     return response.json();
   } catch (err: any) {
@@ -74,15 +92,22 @@ export async function fetchFromApi(
  * Centrally managed and optimized fetch utility for calling the AI service (FastAPI) via Proxy.
  */
 export async function fetchFromAiService(endpoint: string, options: RequestInit = {}) {
-  const response = await fetch(`/ai-service${endpoint}`, {
-    ...options,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(options.headers || {}),
-    },
-  });
-  if (!response.ok) {
-    throw new Error(`AI Service error: ${response.status}`);
+  const controller = !options.signal ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), 30_000) : null;
+  try {
+    const response = await fetch(`/ai-service${endpoint}`, {
+      ...options,
+      signal: options.signal ?? controller?.signal,
+      headers: {
+        'Content-Type': 'application/json',
+        ...(options.headers || {}),
+      },
+    });
+    if (!response.ok) {
+      throw new Error(`AI Service error: ${response.status}`);
+    }
+    return response.json();
+  } finally {
+    if (timeoutId) clearTimeout(timeoutId);
   }
-  return response.json();
 }

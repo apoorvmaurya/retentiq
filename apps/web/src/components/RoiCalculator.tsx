@@ -4,6 +4,23 @@ import React, { useState, useEffect } from 'react';
 import { animate } from 'framer-motion';
 import { Calculator, ArrowRight, TrendingUp, DollarSign } from 'lucide-react';
 
+function AnimatedMoneyValue({ value }: { value: number }) {
+  const [displayVal, setDisplayVal] = useState(value);
+  const prevRef = React.useRef(value);
+
+  useEffect(() => {
+    const controls = animate(prevRef.current, value, {
+      duration: 0.6,
+      ease: 'easeOut',
+      onUpdate: (latest) => setDisplayVal(Math.round(latest)),
+    });
+    prevRef.current = value;
+    return () => controls.stop();
+  }, [value]);
+
+  return <span>${displayVal.toLocaleString('en-US')}</span>;
+}
+
 export default function RoiCalculator() {
   const [mrr, setMrr] = useState(120000); // Default $120,000 Monthly Recurring Revenue
   const [churnRate, setChurnRate] = useState(6.5); // Default 6.5% monthly churn rate
@@ -36,22 +53,6 @@ export default function RoiCalculator() {
   const monthlyCost = mrr < 250000 ? 149 : 499;
   const annualCost = monthlyCost * 12;
   const roiMultiplier = annualCost > 0 ? savedAnnualVal / annualCost : 0;
-
-  // Custom Animated Counter
-  function AnimatedMoneyValue({ value }: { value: number }) {
-    const [displayVal, setDisplayVal] = useState(0);
-
-    useEffect(() => {
-      const controls = animate(displayVal, value, {
-        duration: 0.8,
-        ease: 'easeOut',
-        onUpdate: (latest) => setDisplayVal(Math.round(latest)),
-      });
-      return () => controls.stop();
-    }, [value]);
-
-    return <span>${displayVal.toLocaleString('en-US')}</span>;
-  }
 
   return (
     <div

@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import crypto from 'crypto';
 import { processIngestionJobs } from '../workers/ingestionWorker.js';
 import {
   checkAndDeliverAlerts,
@@ -12,7 +13,21 @@ const router = Router();
 // Middleware to secure cron endpoints
 router.use((req, res, next) => {
   const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret && req.headers.authorization !== `Bearer ${cronSecret}`) {
+  if (!cronSecret) {
+    if (process.env.NODE_ENV === 'production') {
+      return res.status(503).json({ error: 'Cron secret not configured' });
+    }
+    return next();
+  }
+
+  const provided = req.headers.authorization || '';
+  const expected = `Bearer ${cronSecret}`;
+  const providedBuf = Buffer.from(provided);
+  const expectedBuf = Buffer.from(expected);
+  if (
+    providedBuf.length !== expectedBuf.length ||
+    !crypto.timingSafeEqual(providedBuf, expectedBuf)
+  ) {
     return res.status(401).json({ error: 'Unauthorized' });
   }
   next();

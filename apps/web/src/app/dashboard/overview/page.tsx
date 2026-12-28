@@ -86,12 +86,15 @@ export default function OverviewPage() {
     }, 2500);
 
     try {
-      // 1. Fetch overview metrics
-      const ov = await fetchFromApi('/analytics/overview');
-      setMetrics(ov);
+      const [ov, dist, openAlerts, custResp, history] = await Promise.all([
+        fetchFromApi('/analytics/overview'),
+        fetchFromApi('/analytics/score-distribution'),
+        fetchFromApi('/alerts?status=open&limit=5'),
+        fetchFromApi('/customers?sort=score&order=asc&limit=100'),
+        fetchFromApi('/analytics/roi-history'),
+      ]);
 
-      // 2. Fetch score distribution
-      const dist = await fetchFromApi('/analytics/score-distribution');
+      setMetrics(ov);
       setDistribution([
         { name: 'Low Risk', value: dist.low || 0, color: '#10B981' },
         { name: 'Medium Risk', value: dist.medium || 0, color: '#F59E0B' },
@@ -99,26 +102,20 @@ export default function OverviewPage() {
         { name: 'Critical Risk', value: dist.critical || 0, color: '#EF4444' },
       ]);
 
-      // 3. Fetch recent open alerts
-      const openAlerts = await fetchFromApi('/alerts?status=open&limit=5');
-      const formattedAlerts = openAlerts.map((item: any) => ({
+      const formattedAlerts = (Array.isArray(openAlerts) ? openAlerts : []).map((item: any) => ({
         id: item.alert.id,
         score_at_trigger: item.alert.scoreAtTrigger ?? item.alert.score_at_trigger,
         triggered_at: item.alert.triggeredAt ?? item.alert.triggered_at,
-        customer_name: item.customer.name,
-        company: item.customer.company,
+        customer_name: item.customer?.name || 'Unknown',
+        company: item.customer?.company || 'Unknown',
         customer_id: item.alert.customerId ?? item.alert.customer_id,
       }));
       setAlerts(formattedAlerts);
 
-      // 4. Fetch customers (fetch larger set for slicing filter)
-      const custResp = await fetchFromApi('/customers?sort=score&order=asc&limit=100');
       const customersList = custResp.data || [];
       setRawCustomers(customersList);
       setAtRiskCustomers(customersList);
 
-      // 5. Fetch ROI aggregates history
-      const history = await fetchFromApi('/analytics/roi-history');
       setRoiHistory(history);
       setUsingDemoFallback(false);
     } catch (err: any) {
@@ -137,14 +134,16 @@ export default function OverviewPage() {
     loadDashboardData();
   }, []);
 
-  // Handle Client-Side Cohort Slicing & Metrics Re-indexing
+  // Handle Client-Side Cohort Slicing & Metrics Re-indexing (only when a specific plan filter is active)
   useEffect(() => {
-    let list = rawCustomers;
-    if (selectedPlanFilter !== 'all') {
-      list = rawCustomers.filter(
-        (c) => (c.planTier || c.plan_tier || '').toLowerCase() === selectedPlanFilter.toLowerCase(),
-      );
+    if (selectedPlanFilter === 'all') {
+      setAtRiskCustomers(rawCustomers);
+      return;
     }
+
+    const list = rawCustomers.filter(
+      (c) => (c.planTier || c.plan_tier || '').toLowerCase() === selectedPlanFilter.toLowerCase(),
+    );
     setAtRiskCustomers(list);
 
     // Recompute metrics based on selected slice

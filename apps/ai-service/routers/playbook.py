@@ -9,6 +9,7 @@ from schemas import PlaybookResponse, PlaybookStep
 from scoring import classifier, clean_and_parse_json
 from services import (
     call_groq_with_retry,
+    estimate_groq_cost,
     get_groq_client,
     get_supabase_client,
     settings,
@@ -159,10 +160,11 @@ async def generate_playbook(customer_id: str):
 
             if org_id:
                 try:
-                    prompt_tokens = getattr(response.usage, "prompt_tokens", 0)
-                    completion_tokens = getattr(response.usage, "completion_tokens", 0)
+                    usage = getattr(response, "usage", None)
+                    prompt_tokens = getattr(usage, "prompt_tokens", None) or 0
+                    completion_tokens = getattr(usage, "completion_tokens", None) or 0
                     total_tokens = prompt_tokens + completion_tokens
-                    cost = (prompt_tokens * 0.59 / 1000000) + (completion_tokens * 0.79 / 1000000)
+                    cost = estimate_groq_cost(playbook_model, prompt_tokens, completion_tokens)
 
                     supabase_client.table("groq_usage").insert(
                         {
@@ -202,4 +204,4 @@ async def generate_playbook(customer_id: str):
         raise
     except Exception as e:
         logger.error(f"Error generating playbook for customer {customer_id}: {e}")
-        raise HTTPException(status_code=500, detail=str(e)) from e
+        raise HTTPException(status_code=500, detail="Failed to generate playbook") from e

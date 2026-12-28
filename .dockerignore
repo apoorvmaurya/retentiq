@@ -38,4 +38,8 @@ pg_logfile
 supabase
 *.py
 *.csv
+*.pem
+*.key
+*.p12
+.npmrc
 skills-lock.json

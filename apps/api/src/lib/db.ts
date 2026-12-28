@@ -10,6 +10,9 @@ const connectionString =
 
 const client = postgres(connectionString, {
   prepare: false,
+  max: Number(process.env.DB_POOL_MAX) || 10,
+  idle_timeout: 20,
+  connect_timeout: 10,
 });
 
 /** Drizzle ORM database instance with full schema. */
