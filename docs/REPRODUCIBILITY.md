@@ -11,26 +11,26 @@ All stochastic models, synthetic dataset generation, and test fixtures are seede
 ```python
 # apps/ai-service/classifier.py
 import numpy as np
-from sklearn.ensemble import GradientBoostingClassifier
+from lightgbm import LGBMClassifier
 
 np.random.seed(42)
-clf = GradientBoostingClassifier(
+clf = LGBMClassifier(
     n_estimators=100,
     learning_rate=0.1,
-    max_depth=4,
-    random_state=42
+    max_depth=3,
+    random_state=42,
 )
 ```
 
 ---
 
-## 🔒 Pinned Dependency Locks
+## 🔒 Dependency Locks & Runtime Versions
 
-To prevent drift or upstream breaking changes:
+To reduce drift across environments:
 
 - **Node.js**: `pnpm-lock.yaml` pins exact npm package versions across all workspaces.
-- **Python**: `apps/ai-service/requirements.lock` pins exact Python wheel hashes and versions.
-- **Docker**: Base images are pinned to `node:24-alpine` and `python:3.11-slim`.
+- **Python**: `apps/ai-service/requirements.lock` pins exact resolved package versions (note: wheel hashes are not yet generated, and `Dockerfile`/CI currently install from `requirements.txt`).
+- **Docker**: Base images reference `node:24-alpine` and `python:3.11-slim` (digest pinning is recommended for full bit-for-bit reproducibility).
 
 ---
 

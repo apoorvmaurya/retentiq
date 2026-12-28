@@ -92,8 +92,11 @@ export async function handleStripeJob(event: any, orgId: string, jobId?: string)
     customerId = invoice.subscription?.metadata?.customer_id || null;
   }
 
+  const isUuid = (val: string) =>
+    /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(val);
+
   let customer: any = null;
-  if (customerId) {
+  if (customerId && isUuid(customerId)) {
     customer = await db
       .select()
       .from(schema.customers)
@@ -149,12 +152,25 @@ export async function handleStripeJob(event: any, orgId: string, jobId?: string)
   const orgIdStr = customer.orgId;
 
   if (event.type === 'customer.subscription.updated' && subscription) {
-    const price = subscription.items?.data?.[0]?.price;
-    const mrr = price
-      ? price.unit_amount
-        ? (price.unit_amount / 100).toFixed(2)
-        : '0.00'
-      : '0.00';
+    const item = subscription.items?.data?.[0];
+    const price = item?.price;
+    const quantity = typeof item?.quantity === 'number' && item.quantity > 0 ? item.quantity : 1;
+    let monthlyCents = price?.unit_amount ? price.unit_amount * quantity : 0;
+    const interval = price?.recurring?.interval;
+    const intervalCount =
+      typeof price?.recurring?.interval_count === 'number' && price.recurring.interval_count > 0
+        ? price.recurring.interval_count
+        : 1;
+    if (interval === 'year') {
+      monthlyCents = monthlyCents / (12 * intervalCount);
+    } else if (interval === 'month') {
+      monthlyCents = monthlyCents / intervalCount;
+    } else if (interval === 'week') {
+      monthlyCents = (monthlyCents * 52) / (12 * intervalCount);
+    } else if (interval === 'day') {
+      monthlyCents = (monthlyCents * 30) / intervalCount;
+    }
+    const mrr = (monthlyCents / 100).toFixed(2);
     const planTier = price?.nickname || subscription.plan?.nickname || 'Pro';
 
     await db
@@ -263,6 +279,7 @@ export async function handleCsvJob(
 
     const existingCustomersMap = new Map(existingCustomers.map((c) => [c.id, c]));
 
+    const crossTenantIds = new Set<string>();
     for (const customerId of uniqueCustomerIds) {
       const existingCustomer = existingCustomersMap.get(customerId);
       if (!existingCustomer) {
@@ -280,74 +297,85 @@ export async function handleCsvJob(
           `[IngestionWorker] Auto-created customer under org during CSV ingestion.`,
         );
       } else if (existingCustomer.orgId !== orgId) {
-        await db
-          .update(schema.customers)
-          .set({ orgId: orgId })
-          .where(eq(schema.customers.id, customerId));
-        logger.info(
-          { jobId, customerId, orgId, previousOrgId: existingCustomer.orgId },
-          `[IngestionWorker] Adopted customer to org during CSV ingestion.`,
+        crossTenantIds.add(customerId);
+        logger.warn(
+          { jobId, customerId, orgId },
+          `[IngestionWorker] Skipping CSV rows for customer belonging to another organization.`,
         );
       }
     }
-  }
 
-  if (validRows.length > 0) {
-    const existingEvents = await db
-      .select({
-        customerId: schema.events.customerId,
-        eventType: schema.events.eventType,
-        occurredAt: schema.events.occurredAt,
-      })
-      .from(schema.events)
-      .where(inArray(schema.events.customerId, uniqueCustomerIds));
-
-    const existingEventsSet = new Set(
-      existingEvents.map(
-        (e) => `${e.customerId}|${e.eventType}|${new Date(e.occurredAt!).getTime()}`,
-      ),
-    );
-
-    const eventsToInsert: any[] = [];
-    for (const row of validRows) {
-      const occurredAtDate = new Date(row.occurred_at);
-      const lookupKey = `${row.customer_id}|${row.event_type}|${occurredAtDate.getTime()}`;
-
-      if (!existingEventsSet.has(lookupKey)) {
-        let eventPayload: Record<string, any> = {};
-        if (row.payload) {
-          try {
-            eventPayload = JSON.parse(row.payload);
-          } catch {
-            eventPayload = { raw: row.payload };
-          }
+    const allowedCustomerIds = uniqueCustomerIds.filter((id) => !crossTenantIds.has(id));
+    if (crossTenantIds.size > 0) {
+      for (let i = validRows.length - 1; i >= 0; i--) {
+        if (crossTenantIds.has(validRows[i].customer_id)) {
+          validRows.splice(i, 1);
         }
-        if (row.feature) {
-          eventPayload.feature = row.feature;
-        }
-
-        eventsToInsert.push({
-          customerId: row.customer_id,
-          orgId: orgId,
-          eventType: row.event_type,
-          source: 'csv_upload',
-          payload: eventPayload,
-          occurredAt: occurredAtDate,
-        });
-
-        existingEventsSet.add(lookupKey);
       }
     }
 
-    if (eventsToInsert.length > 0) {
-      logger.info(
-        { jobId, count: eventsToInsert.length },
-        `[IngestionWorker] Batch inserting new events...`,
+    if (validRows.length > 0 && allowedCustomerIds.length > 0) {
+      const existingEvents = await db
+        .select({
+          customerId: schema.events.customerId,
+          eventType: schema.events.eventType,
+          occurredAt: schema.events.occurredAt,
+        })
+        .from(schema.events)
+        .where(
+          and(
+            eq(schema.events.orgId, orgId),
+            inArray(schema.events.customerId, allowedCustomerIds),
+          ),
+        );
+
+      const existingEventsSet = new Set(
+        existingEvents.map(
+          (e) => `${e.customerId}|${e.eventType}|${new Date(e.occurredAt!).getTime()}`,
+        ),
       );
-      const chunkSize = 50;
-      for (let i = 0; i < eventsToInsert.length; i += chunkSize) {
-        const chunk = eventsToInsert.slice(i, i + chunkSize);
-        await db.insert(schema.events).values(chunk);
+
+      const eventsToInsert: any[] = [];
+      for (const row of validRows) {
+        const occurredAtDate = new Date(row.occurred_at);
+        const lookupKey = `${row.customer_id}|${row.event_type}|${occurredAtDate.getTime()}`;
+
+        if (!existingEventsSet.has(lookupKey)) {
+          let eventPayload: Record<string, any> = {};
+          if (row.payload) {
+            try {
+              eventPayload = JSON.parse(row.payload);
+            } catch {
+              eventPayload = { raw: row.payload };
+            }
+          }
+          if (row.feature) {
+            eventPayload.feature = row.feature;
+          }
+
+          eventsToInsert.push({
+            customerId: row.customer_id,
+            orgId: orgId,
+            eventType: row.event_type,
+            source: 'csv_upload',
+            payload: eventPayload,
+            occurredAt: occurredAtDate,
+          });
+
+          existingEventsSet.add(lookupKey);
+        }
+      }
+
+      if (eventsToInsert.length > 0) {
+        logger.info(
+          { jobId, count: eventsToInsert.length },
+          `[IngestionWorker] Batch inserting new events...`,
+        );
+        const chunkSize = 50;
+        for (let i = 0; i < eventsToInsert.length; i += chunkSize) {
+          const chunk = eventsToInsert.slice(i, i + chunkSize);
+          await db.insert(schema.events).values(chunk);
+        }
       }
     }
   }
@@ -588,12 +616,19 @@ export async function handleMixpanelJob(
 
     if (!distinctId) continue;
 
-    let customer = await db
-      .select()
-      .from(schema.customers)
-      .where(and(eq(schema.customers.id, distinctId), eq(schema.customers.orgId, orgId)))
-      .limit(1)
-      .then((rows) => rows[0]);
+    const isDistinctUuid =
+      /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(
+        distinctId,
+      );
+
+    let customer = isDistinctUuid
+      ? await db
+          .select()
+          .from(schema.customers)
+          .where(and(eq(schema.customers.id, distinctId), eq(schema.customers.orgId, orgId)))
+          .limit(1)
+          .then((rows) => rows[0])
+      : undefined;
 
     if (!customer) {
       customer = await db
@@ -651,6 +686,7 @@ export async function handleMixpanelJob(
 }
 
 let pollerInterval: NodeJS.Timeout | null = null;
+let isPollerRunning = false;
 
 export function stopIngestionWorker() {
   logger.info('[IngestionWorker] Stopping background ingestion queue poller...');
@@ -674,10 +710,14 @@ export function startIngestionWorker() {
     '[IngestionWorker] Starting background ingestion queue poller (polling every 10 seconds)...',
   );
   pollerInterval = setInterval(async () => {
+    if (isPollerRunning) return;
+    isPollerRunning = true;
     try {
       await processIngestionJobs();
     } catch (err: unknown) {
       logger.error({ err: toAppError(err) }, '[IngestionWorker] Error processing queue');
+    } finally {
+      isPollerRunning = false;
     }
   }, 10000);
 }

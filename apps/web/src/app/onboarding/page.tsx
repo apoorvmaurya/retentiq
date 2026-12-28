@@ -42,9 +42,10 @@ function OnboardingWizard() {
   const searchParams = useSearchParams();
   const pathname = usePathname();
 
-  // Active step derived from URL query params
+  // Active step derived from URL query params (clamped to valid range 1..3)
   const stepParam = searchParams.get('step');
-  const step = stepParam ? parseInt(stepParam) : 1;
+  const parsedStep = stepParam ? parseInt(stepParam, 10) : 1;
+  const step = Number.isFinite(parsedStep) ? Math.min(3, Math.max(1, parsedStep)) : 1;
 
   // State storage
   const [orgName, setOrgName] = useState('');
@@ -103,12 +104,26 @@ function OnboardingWizard() {
     setLoading(true);
     setErrorMsg('');
 
+    // Synchronously flush any email still sitting in the textarea before submit
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const mergedEmails = [...teamEmails];
+    if (emailInput.trim()) {
+      emailInput.split(/[\s,]+/).forEach((part) => {
+        const trimmed = part.trim();
+        if (trimmed && emailRegex.test(trimmed) && !mergedEmails.includes(trimmed)) {
+          mergedEmails.push(trimmed);
+        }
+      });
+      setTeamEmails(mergedEmails);
+      setEmailInput('');
+    }
+
     const res = await completeOnboarding({
       orgName,
       teamSize,
       productCategory,
       integration,
-      teamEmails,
+      teamEmails: mergedEmails,
     });
 
     if (res.success) {

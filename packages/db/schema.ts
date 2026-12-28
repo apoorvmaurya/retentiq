@@ -222,7 +222,7 @@ export const tasks = pgTable(
     title: text('title').notNull(),
     description: text('description'),
     dueDate: timestamp('due_date', { withTimezone: true }),
-    status: text('status', { enum: ['pending', 'completed'] })
+    status: text('status', { enum: ['pending', 'in_progress', 'completed'] })
       .notNull()
       .default('pending'),
     outcome: text('outcome', { enum: ['positive', 'neutral', 'negative'] }),

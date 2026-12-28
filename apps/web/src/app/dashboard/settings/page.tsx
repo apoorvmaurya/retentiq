@@ -66,29 +66,54 @@ export default function SettingsPage() {
     async function loadAllSettings() {
       try {
         setLoading(true);
-        const profile = await fetchFromApi('/users/profile');
-        setEmail(profile.email);
-        setRole(profile.role);
-        setName(profile.name || '');
-        setAvatarUrl(profile.avatar_url || '');
-        setOrgName(profile.org_name || 'Sandbox Org');
+        const [profileRes, membersRes, invitesRes, weightsRes, templatesRes] =
+          await Promise.allSettled([
+            fetchFromApi('/users/profile'),
+            fetchFromApi('/users/members'),
+            fetchFromApi('/users/invites'),
+            fetchFromApi('/settings/score-weights'),
+            fetchFromApi('/settings/email-templates'),
+          ]);
 
-        const membersData = await fetchFromApi('/users/members');
-        setMembers(membersData);
-
-        const invitesData = await fetchFromApi('/users/invites');
-        setInvites(invitesData);
-
-        const weightsData = await fetchFromApi('/settings/score-weights');
-        if (weightsData) {
-          setWeights(weightsData);
+        if (profileRes.status === 'fulfilled' && profileRes.value) {
+          const profile = profileRes.value;
+          setEmail(profile.email);
+          setRole(profile.role);
+          setName(profile.name || '');
+          setAvatarUrl(profile.avatar_url || '');
+          setOrgName(profile.org_name || 'Sandbox Org');
+        } else if (profileRes.status === 'rejected') {
+          console.error('Error loading profile:', profileRes.reason);
         }
 
-        const templatesData = await fetchFromApi('/settings/email-templates');
-        if (templatesData && templatesData.length > 0) {
-          setTemplates(templatesData);
-          setTemplateSubject(templatesData[0].subject);
-          setTemplateBody(templatesData[0].body);
+        if (membersRes.status === 'fulfilled' && membersRes.value) {
+          setMembers(membersRes.value);
+        } else if (membersRes.status === 'rejected') {
+          console.error('Error loading members:', membersRes.reason);
+        }
+
+        if (invitesRes.status === 'fulfilled' && invitesRes.value) {
+          setInvites(invitesRes.value);
+        } else if (invitesRes.status === 'rejected') {
+          console.error('Error loading invites:', invitesRes.reason);
+        }
+
+        if (weightsRes.status === 'fulfilled' && weightsRes.value) {
+          setWeights(weightsRes.value);
+        } else if (weightsRes.status === 'rejected') {
+          console.error('Error loading score weights:', weightsRes.reason);
+        }
+
+        if (
+          templatesRes.status === 'fulfilled' &&
+          Array.isArray(templatesRes.value) &&
+          templatesRes.value.length > 0
+        ) {
+          setTemplates(templatesRes.value);
+          setTemplateSubject(templatesRes.value[0].subject);
+          setTemplateBody(templatesRes.value[0].body);
+        } else if (templatesRes.status === 'rejected') {
+          console.error('Error loading email templates:', templatesRes.reason);
         }
       } catch (err) {
         console.error('Error loading settings:', err);
@@ -120,6 +145,10 @@ export default function SettingsPage() {
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      toast.warning('Please upload a PNG, JPEG, or WebP image.');
+      return;
+    }
     if (file.size > 800 * 1024) {
       toast.warning('Avatar image size must be less than 800KB.');
       return;
@@ -263,10 +292,17 @@ export default function SettingsPage() {
       </div>
 
       {/* Tabs Selector */}
-      <div className="flex border-b border-slate-800 gap-1 overflow-x-auto">
+      <div
+        role="tablist"
+        aria-label="Settings sections"
+        className="flex border-b border-slate-800 gap-1 overflow-x-auto"
+      >
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'profile'}
           onClick={() => setActiveTab('profile')}
-          className={`flex items-center gap-2 px-5 py-3 text-sm font-bold border-b-2 transition-all ${
+          className={`flex items-center gap-2 px-5 py-3 text-sm font-bold border-b-2 transition-all cursor-pointer ${
             activeTab === 'profile'
               ? 'border-cyan-500 text-cyan-400 bg-cyan-950/20'
               : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -276,8 +312,11 @@ export default function SettingsPage() {
           My Profile
         </button>
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'team'}
           onClick={() => setActiveTab('team')}
-          className={`flex items-center gap-2 px-5 py-3 text-sm font-bold border-b-2 transition-all ${
+          className={`flex items-center gap-2 px-5 py-3 text-sm font-bold border-b-2 transition-all cursor-pointer ${
             activeTab === 'team'
               ? 'border-cyan-500 text-cyan-400 bg-cyan-950/20'
               : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -287,8 +326,11 @@ export default function SettingsPage() {
           Team Management
         </button>
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'weights'}
           onClick={() => setActiveTab('weights')}
-          className={`flex items-center gap-2 px-5 py-3 text-sm font-bold border-b-2 transition-all ${
+          className={`flex items-center gap-2 px-5 py-3 text-sm font-bold border-b-2 transition-all cursor-pointer ${
             activeTab === 'weights'
               ? 'border-cyan-500 text-cyan-400 bg-cyan-950/20'
               : 'border-transparent text-slate-400 hover:text-slate-200'
@@ -298,8 +340,11 @@ export default function SettingsPage() {
           Health Weights
         </button>
         <button
+          type="button"
+          role="tab"
+          aria-selected={activeTab === 'templates'}
           onClick={() => setActiveTab('templates')}
-          className={`flex items-center gap-2 px-5 py-3 text-sm font-bold border-b-2 transition-all ${
+          className={`flex items-center gap-2 px-5 py-3 text-sm font-bold border-b-2 transition-all cursor-pointer ${
             activeTab === 'templates'
               ? 'border-cyan-500 text-cyan-400 bg-cyan-950/20'
               : 'border-transparent text-slate-400 hover:text-slate-200'

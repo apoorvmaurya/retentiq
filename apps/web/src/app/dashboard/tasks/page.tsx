@@ -25,7 +25,7 @@ interface Task {
   customerId: string;
   title: string;
   description?: string;
-  status: 'pending' | 'completed';
+  status: 'pending' | 'in_progress' | 'completed';
   dueDate?: string;
   createdAt: string;
   customerName: string;
@@ -41,7 +41,9 @@ export default function TasksPage() {
 
   // Filter states
   const [search, setSearch] = useState('');
-  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'completed'>('all');
+  const [statusFilter, setStatusFilter] = useState<'all' | 'pending' | 'in_progress' | 'completed'>(
+    'all',
+  );
 
   // Form states
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -61,9 +63,9 @@ export default function TasksPage() {
     try {
       const [tasksData, customersData] = await Promise.all([
         fetchFromApi('/tasks'),
-        fetchFromApi('/customers'),
+        fetchFromApi('/customers?limit=100'),
       ]);
-      setTasks(tasksData);
+      setTasks(Array.isArray(tasksData) ? tasksData : []);
       setCustomers(customersData.data || []);
     } catch (err: any) {
       console.error(err);
@@ -78,7 +80,7 @@ export default function TasksPage() {
   }, []);
 
   const handleToggleTask = async (task: Task) => {
-    const nextStatus = task.status === 'pending' ? 'completed' : 'pending';
+    const nextStatus = task.status === 'completed' ? 'pending' : 'completed';
     try {
       // Optimistic update
       setTasks((prev) => prev.map((t) => (t.id === task.id ? { ...t, status: nextStatus } : t)));
@@ -132,7 +134,12 @@ export default function TasksPage() {
           title: newTitle,
           description: newDesc,
           customerId: newCustId,
-          dueDate: newDueDate ? new Date(newDueDate).toISOString() : null,
+          dueDate: newDueDate
+            ? (() => {
+                const [y, m, d] = newDueDate.split('-').map(Number);
+                return new Date(y, m - 1, d, 12, 0, 0).toISOString();
+              })()
+            : null,
           status: 'pending',
         }),
       });
@@ -152,18 +159,21 @@ export default function TasksPage() {
   };
 
   const filteredTasks = tasks.filter((task) => {
+    const q = search.toLowerCase();
     const matchesSearch =
-      task.title.toLowerCase().includes(search.toLowerCase()) ||
-      (task.description && task.description.toLowerCase().includes(search.toLowerCase())) ||
-      task.customerName.toLowerCase().includes(search.toLowerCase()) ||
-      task.customerCompany.toLowerCase().includes(search.toLowerCase());
+      (task.title || '').toLowerCase().includes(q) ||
+      Boolean(task.description && task.description.toLowerCase().includes(q)) ||
+      (task.customerName || '').toLowerCase().includes(q) ||
+      (task.customerCompany || '').toLowerCase().includes(q);
 
     const matchesStatus = statusFilter === 'all' || task.status === statusFilter;
 
     return matchesSearch && matchesStatus;
   });
 
-  const pendingCount = tasks.filter((t) => t.status === 'pending').length;
+  const pendingCount = tasks.filter(
+    (t) => t.status === 'pending' || t.status === 'in_progress',
+  ).length;
   const completedCount = tasks.filter((t) => t.status === 'completed').length;
 
   return (
@@ -191,7 +201,7 @@ export default function TasksPage() {
           </div>
           <div>
             <span className="text-[10px] text-slate-400 uppercase font-semibold tracking-wider">
-              Pending Action Items
+              Active Action Items
             </span>
             <h2 className="text-xl font-bold text-slate-200 mt-0.5">{pendingCount}</h2>
           </div>
@@ -215,7 +225,9 @@ export default function TasksPage() {
             <span className="text-[10px] text-slate-400 uppercase font-semibold tracking-wider">
               Target Customers
             </span>
-            <h2 className="text-xl font-bold text-slate-200 mt-0.5">{customers.length}</h2>
+            <h2 className="text-xl font-bold text-slate-200 mt-0.5">
+              {new Set(tasks.map((t) => t.customerId).filter(Boolean)).size}
+            </h2>
           </div>
         </div>
       </div>
@@ -229,11 +241,12 @@ export default function TasksPage() {
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Search tasks, customers, or playbooks..."
+            aria-label="Search tasks"
             className="dashboard-input pl-9"
           />
         </div>
-        <div className="flex gap-2 w-full sm:w-auto">
-          {(['all', 'pending', 'completed'] as const).map((status) => (
+        <div className="flex gap-2 w-full sm:w-auto flex-wrap">
+          {(['all', 'pending', 'in_progress', 'completed'] as const).map((status) => (
             <button
               key={status}
               onClick={() => setStatusFilter(status)}
@@ -243,7 +256,7 @@ export default function TasksPage() {
                   : 'btn-secondary !py-1.5 !px-3.5'
               }
             >
-              {status}
+              {status.replace('_', ' ')}
             </button>
           ))}
         </div>
@@ -273,7 +286,7 @@ export default function TasksPage() {
           <div className="divide-y divide-slate-800/40">
             {filteredTasks.map((task) => {
               const isOverdue =
-                task.dueDate && new Date(task.dueDate) < new Date() && task.status === 'pending';
+                task.dueDate && new Date(task.dueDate) < new Date() && task.status !== 'completed';
               return (
                 <div
                   key={task.id}
@@ -284,6 +297,11 @@ export default function TasksPage() {
                   <div className="flex items-start gap-3 flex-1">
                     <button
                       onClick={() => handleToggleTask(task)}
+                      aria-label={
+                        task.status === 'completed'
+                          ? `Mark "${task.title}" as pending`
+                          : `Mark "${task.title}" as completed`
+                      }
                       className="mt-0.5 text-slate-400 hover:text-cyan-400 transition-colors duration-250 shrink-0"
                     >
                       {task.status === 'completed' ? (

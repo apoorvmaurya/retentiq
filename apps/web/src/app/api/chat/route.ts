@@ -201,8 +201,29 @@ export async function POST(req: Request) {
   try {
     const { messages } = await req.json();
 
-    if (!messages || !Array.isArray(messages)) {
+    if (!messages || !Array.isArray(messages) || messages.length === 0) {
       return NextResponse.json({ error: 'Messages array is required' }, { status: 400 });
+    }
+
+    const sanitizedMessages = messages
+      .filter(
+        (m: any) =>
+          m &&
+          (m.role === 'user' || m.role === 'assistant') &&
+          typeof m.content === 'string' &&
+          m.content.trim().length > 0,
+      )
+      .slice(-20)
+      .map((m: any) => ({
+        role: m.role as 'user' | 'assistant',
+        content: m.content.slice(0, 2000),
+      }));
+
+    if (sanitizedMessages.length === 0) {
+      return NextResponse.json(
+        { error: 'At least one valid message is required' },
+        { status: 400 },
+      );
     }
 
     const apiKey = process.env.GROQ_API_KEY;
@@ -224,7 +245,7 @@ export async function POST(req: Request) {
       });
     }
 
-    const lastUserMessage = messages.filter((m: any) => m.role === 'user').pop();
+    const lastUserMessage = sanitizedMessages.filter((m) => m.role === 'user').pop();
     const isOffTopic = lastUserMessage && isOffTopicRequest(lastUserMessage.content);
 
     let requestBody;
@@ -241,7 +262,7 @@ export async function POST(req: Request) {
     } else {
       requestBody = {
         model: process.env.GROQ_CHAT_MODEL || 'openai/gpt-oss-120b',
-        messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...messages],
+        messages: [{ role: 'system', content: SYSTEM_PROMPT }, ...sanitizedMessages],
         tools: TOOLS,
         tool_choice: 'auto',
         temperature: 0.3,
@@ -256,6 +277,7 @@ export async function POST(req: Request) {
         Authorization: `Bearer ${apiKey}`,
       },
       body: JSON.stringify(requestBody),
+      signal: AbortSignal.timeout(15000),
     });
 
     if (!response.ok) {
@@ -272,6 +294,6 @@ export async function POST(req: Request) {
     });
   } catch (err: any) {
     console.error('[ChatAPI] Request failed:', err);
-    return NextResponse.json({ error: err.message || 'Internal server error' }, { status: 500 });
+    return NextResponse.json({ error: 'Internal server error' }, { status: 500 });
   }
 }

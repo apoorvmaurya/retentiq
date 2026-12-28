@@ -77,10 +77,10 @@ Standard one-size-fits-all prompts generate generic, unhelpful recommendations. 
 
 RetentIQ strictly decouples statistical churn modeling from qualitative text generation:
 
-| Layer                    | Responsibility                                                                           | Technology                    | Characteristics                                                                      |
-| :----------------------- | :--------------------------------------------------------------------------------------- | :---------------------------- | :----------------------------------------------------------------------------------- |
-| **Tier 1: Quantitative** | Churn probability ($0.0 - 1.0$), baseline health score ($0 - 100$), feature attributions | LightGBM + TreeSHAP           | In-process, deterministic, sub-10ms computation, zero external API dependencies      |
-| **Tier 2: Qualitative**  | Risk factor translation, plain-English executive summaries, CSM action playbooks         | Groq (OpenAI GPT-OSS / Llama) | High-throughput language synthesis, grounded strictly in Tier 1 mathematical outputs |
+| Layer                    | Responsibility                                                                           | Technology                    | Characteristics                                                                          |
+| :----------------------- | :--------------------------------------------------------------------------------------- | :---------------------------- | :--------------------------------------------------------------------------------------- |
+| **Tier 1: Quantitative** | Churn probability ($0.0 - 1.0$), baseline health score ($0 - 100$), feature attributions | LightGBM + TreeSHAP           | In-process, deterministic scoring after fetching telemetry features via database queries |
+| **Tier 2: Qualitative**  | Risk factor translation, plain-English executive summaries, CSM action playbooks         | Groq (OpenAI GPT-OSS / Llama) | High-throughput language synthesis, grounded strictly in Tier 1 mathematical outputs     |
 
 This separation ensures that health scores cannot fluctuate due to LLM non-determinism, while retaining rich, human-readable qualitative explanations for customer success teams.
 
@@ -91,24 +91,24 @@ This separation ensures that health scores cannot fluctuate due to LLM non-deter
 Every LLM generation step is constrained by type-safe Pydantic contracts:
 
 - `HealthScoreOutput`:
-  - `health_score: int` (Clamped $0 \le s \le 100$)
-  - `churn_probability: float` (Clamped $0.0 \le p \le 1.0$)
-  - `risk_tier: Literal['low', 'medium', 'high', 'critical']`
-  - `top_risk_factors: List[str]` (Exactly 3 concise drivers)
+  - `health_score: int` (Clamped $0 \le s \le 100$ in `clamp_health_data`)
+  - `churn_probability: float` (Clamped $0.0 \le p \le 1.0$ in `clamp_health_data`)
+  - `risk_tier: str` (Validated/normalized to `'low' | 'medium' | 'high' | 'critical'` in `clamp_health_data`)
+  - `top_risk_factors: List[str]` (Up to 3 concise drivers)
   - `recommended_action: str` (Imperative operational guideline)
   - `confidence: float` (Model certainty estimation)
 - `PlaybookResponse`:
   - `playbook: List[PlaybookStep]` with explicit sequence order, headline, and tactical instructions.
 
-All outputs undergo automated sanitization: markdown fences (` ```json `) are stripped, and numeric boundaries are strictly validated before delivery.
+All outputs undergo automated sanitization: markdown fences (` ```json `) are stripped, and numeric boundaries (including `NaN`/`inf` checks) are strictly validated before delivery.
 
 ---
 
-## 5. Streaming & Sub-2s Latency
+## 5. Low-Latency Execution
 
-- **LPU Acceleration**: Groq's high-throughput LPU delivers Time-To-First-Token (TTFT) under 400ms.
-- **Batch Evaluation**: Parallel telemetry scoring utilizes `asyncio.gather` and non-blocking worker threads (`asyncio.to_thread`) to evaluate multiple customer records concurrently.
-- **WebSocket Broadcast**: Score mutations immediately broadcast over Supabase Realtime WebSocket channels to client dashboards without polling overhead.
+- **LPU Acceleration**: Groq's high-throughput LPU powers non-streaming chat completion calls with an explicit 15s request timeout (`max_retries=0` on the SDK client).
+- **Batch Evaluation**: Bulk telemetry scoring utilizes `asyncio.gather` and worker threads (`asyncio.to_thread`) to evaluate customer records concurrently in batches of 8.
+- **WebSocket Broadcast**: Score mutations broadcast over Supabase Realtime WebSocket channels to client dashboards without polling overhead.
 
 ---
 
@@ -116,20 +116,17 @@ All outputs undergo automated sanitization: markdown fences (` ```json `) are st
 
 Production systems cannot tolerate downtime when external AI APIs experience outages or rate limits:
 
-1. **Exponential Backoff (`call_groq_with_retry`)**: Automatically retries 429 (Rate Limit) and 503 (Service Unavailable) with backoff intervals of 1.0s, 2.0s, and 4.0s.
-2. **Deterministic Local Fallback**: If the external LLM is unreachable or disabled, RetentIQ seamlessly shifts to an **in-process rule-based fallback engine** (`get_fallback_with_sklearn` & feature heuristic scorer):
+1. **Exponential Backoff (`call_groq_with_retry`)**: Automatically retries 429 (Rate Limit), connection errors, and 503 (Service Unavailable) up to 3 total attempts with backoff waits of 1.0s and 2.0s.
+2. **Deterministic Local Fallback**: If the external LLM is unreachable or disabled, RetentIQ seamlessly shifts to an **in-process rule-based fallback engine** (`get_fallback_with_sklearn`):
    - Preserves LightGBM-computed churn probability and health score.
    - Derives structured risk factors deterministically from feature thresholds.
    - Generates templated recovery playbooks matching Pydantic schemas.
-   - Logs token usage as $0 and cost as $0.00.
-   - **Result**: 100% platform availability with zero customer-facing errors.
+   - Logs token usage as $0, model as `scikit-learn-local`, and cost as $0.00.
+   - **Result**: Continuous dashboard availability even when external LLM inference fails.
 
 ---
 
 ## 7. Model Governance & Evals
 
-- **Brier Score Probability Calibration**:
-  $$\text{BS} = \frac{1}{N} \sum_{t=1}^N (f_t - o_t)^2$$
-  Monitors whether predicted churn probabilities match true empirical event frequencies.
-- **SHAP Stability Tests**: Unit tests assert that monotonic degradation in login frequency or billing status consistently yields positive risk contribution $\phi_i > 0$.
-- **Automated Regression Suite**: Comprehensive automated tests with pytest and CI coverage gating (>70% threshold).
+- **Automated Regression Suite**: Unit tests execute via pytest in CI with a 70% minimum coverage gate.
+- **Planned Enhancements**: Automated Brier Score calibration monitoring, temporal train/test split evaluation, and SHAP monotonicity regression tests are tracked in the enhancement roadmap (not yet enforced in CI).

@@ -54,13 +54,10 @@ export default function ChatbotWidget() {
       'navigate to',
       'take me to',
       'redirect me to',
-      'login',
-      'signup',
-      'sign up',
-      'sign in',
-      'register',
-      'guest',
-      'demo',
+      'open signup',
+      'open sign up',
+      'open login',
+      'open sign in',
     ];
     return explicitKeywords.some((keyword) => query.includes(keyword));
   };
@@ -68,7 +65,7 @@ export default function ChatbotWidget() {
   const getActionLabel = (name: string, args: any, executed?: boolean) => {
     switch (name) {
       case 'navigate_to': {
-        const target = args?.target || '';
+        const target = typeof args?.target === 'string' ? args.target : '';
         const targetName = target.startsWith('#')
           ? `Section ${target}`
           : target === '/'
@@ -95,12 +92,12 @@ export default function ChatbotWidget() {
         return 'Updated ROI Modeler parameters';
       case 'open_command_menu':
         return 'Opened Search Center (⌘K)';
-      case 'navigate_to':
-        return args?.target?.startsWith('#')
-          ? `Scrolled to ${args.target}`
-          : `Navigated to ${args.target}`;
+      case 'navigate_to': {
+        const target = typeof args?.target === 'string' ? args.target : '';
+        return target.startsWith('#') ? `Scrolled to ${target}` : `Navigated to ${target}`;
+      }
       case 'submit_contact_request':
-        return `Submitted demo request for ${args?.email}`;
+        return `Submitted demo request for ${args?.email || 'your account'}`;
       default:
         return 'Action completed';
     }
@@ -122,7 +119,7 @@ export default function ChatbotWidget() {
 
   const executeAction = (name: string, args: any) => {
     if (name === 'calculate_roi') {
-      const { mrr, churnRate, reduction } = args;
+      const { mrr, churnRate, reduction } = args || {};
       const event = new CustomEvent('retentiq-update-roi', {
         detail: { mrr, churnRate, reduction },
       });
@@ -135,21 +132,28 @@ export default function ChatbotWidget() {
       const btn = document.getElementById('global-search-trigger');
       if (btn) btn.click();
     } else if (name === 'navigate_to') {
-      const { target } = args;
-      if (target.startsWith('#')) {
-        smoothScrollToElement(target.slice(1));
-      } else {
-        router.push(target);
+      const rawTarget = typeof args?.target === 'string' ? args.target.trim() : '';
+      if (!rawTarget) return;
+      if (rawTarget.startsWith('#')) {
+        smoothScrollToElement(rawTarget.slice(1));
+      } else if (rawTarget.startsWith('/') && !rawTarget.startsWith('//')) {
+        router.push(rawTarget);
       }
     } else if (name === 'submit_contact_request') {
-      const { email: clientEmail, message: clientMsg } = args;
-      const currentRequests = JSON.parse(localStorage.getItem('retentiq-demo-requests') || '[]');
-      currentRequests.push({
-        email: clientEmail,
-        message: clientMsg,
-        date: new Date().toISOString(),
-      });
-      localStorage.setItem('retentiq-demo-requests', JSON.stringify(currentRequests));
+      const { email: clientEmail, message: clientMsg } = args || {};
+      try {
+        const stored = localStorage.getItem('retentiq-demo-requests');
+        const parsed = stored ? JSON.parse(stored) : [];
+        const currentRequests = Array.isArray(parsed) ? parsed : [];
+        currentRequests.push({
+          email: clientEmail,
+          message: clientMsg,
+          date: new Date().toISOString(),
+        });
+        localStorage.setItem('retentiq-demo-requests', JSON.stringify(currentRequests));
+      } catch {
+        // Ignore storage quota or private-mode access errors
+      }
     }
   };
 
@@ -167,7 +171,7 @@ export default function ChatbotWidget() {
           return {
             ...m,
             suggestedAction: updatedAction,
-            actionPill: `Action: ${getActionPillText(updatedAction.name, updatedAction.args)}`,
+            actionPill: getActionPillText(updatedAction.name, updatedAction.args),
           };
         }
         return m;
@@ -264,7 +268,7 @@ export default function ChatbotWidget() {
           whileTap={{ scale: 0.95 }}
           onClick={() => setIsOpen(!isOpen)}
           className="w-14 h-14 rounded-full bg-linear-to-tr from-[#00D4FF] via-cyan-400 to-indigo-500 hover:from-cyan-300 hover:to-indigo-400 text-[#0A0F1E] flex items-center justify-center shadow-[0_8px_30px_rgba(0,212,255,0.4)] cursor-pointer relative"
-          aria-label={isOpen ? 'Close support chat' : '1, Toggle AI support chat'}
+          aria-label={isOpen ? 'Close support chat' : 'Open AI support chat'}
         >
           <AnimatePresence mode="wait">
             {isOpen ? (

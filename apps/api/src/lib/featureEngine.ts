@@ -110,7 +110,9 @@ export async function computeFeatures(customerId: string, orgId: string): Promis
   if (csatEvents.length > 0) {
     let totalScore = 0;
     for (const e of csatEvents) {
-      const rating = (e.payload as any).rating || 3; // 0-5 scale
+      const rawRating = (e.payload as any)?.rating;
+      const parsed = rawRating !== undefined && rawRating !== null ? Number(rawRating) : 3;
+      const rating = Number.isFinite(parsed) ? parsed : 3; // 0-5 scale
       totalScore += (rating - 2.5) / 2.5; // map 0-5 to -1 to +1
     }
     support_sentiment_score = totalScore / csatEvents.length;
@@ -130,7 +132,7 @@ export async function computeFeatures(customerId: string, orgId: string): Promis
     const firstEvent = await db
       .select()
       .from(schema.events)
-      .where(eq(schema.events.customerId, customerId))
+      .where(and(eq(schema.events.customerId, customerId), eq(schema.events.orgId, orgId)))
       .orderBy(asc(schema.events.occurredAt))
       .limit(1)
       .then((rows) => rows[0]);
@@ -147,7 +149,13 @@ export async function computeFeatures(customerId: string, orgId: string): Promis
   const crmSyncEvents = await db
     .select()
     .from(schema.events)
-    .where(and(eq(schema.events.customerId, customerId), eq(schema.events.eventType, 'crm_sync')))
+    .where(
+      and(
+        eq(schema.events.customerId, customerId),
+        eq(schema.events.orgId, orgId),
+        eq(schema.events.eventType, 'crm_sync'),
+      ),
+    )
     .orderBy(desc(schema.events.occurredAt))
     .limit(1)
     .then((rows) => rows[0]);
@@ -156,12 +164,16 @@ export async function computeFeatures(customerId: string, orgId: string): Promis
   let renewal_proximity = 365; // default far away renewal
   if (crmSyncEvents && crmSyncEvents.payload) {
     const payload = crmSyncEvents.payload as any;
-    if (payload.nps_score !== undefined) {
-      nps_csat_score = payload.nps_score;
+    if (payload.nps_score !== undefined && payload.nps_score !== null) {
+      const parsedNps = Number(payload.nps_score);
+      if (Number.isFinite(parsedNps)) nps_csat_score = parsedNps;
     }
     if (payload.renewal_date) {
-      const diffTime = new Date(payload.renewal_date).getTime() - now.getTime();
-      renewal_proximity = Math.max(0, Math.floor(diffTime / (1000 * 60 * 60 * 24)));
+      const renTime = new Date(payload.renewal_date).getTime();
+      if (Number.isFinite(renTime)) {
+        const diffTime = renTime - now.getTime();
+        renewal_proximity = Math.max(0, Math.floor(diffTime / (1000 * 60 * 60 * 24)));
+      }
     }
   }
 
@@ -200,6 +212,7 @@ export async function computeAndTriggerRescore(customerId: string, orgId: string
         org_id: orgId,
         features,
       }),
+      signal: AbortSignal.timeout(15000),
     });
 
     if (!res.ok) {
@@ -215,7 +228,9 @@ export async function computeAndTriggerRescore(customerId: string, orgId: string
       confidence: number;
     };
 
-    console.log(`[FeatureEngine] AI score result:`, result);
+    const clampedScore = Math.max(0, Math.min(100, Math.round(Number(result.score) || 0)));
+    const clampedProb = Math.max(0, Math.min(1, Number(result.churn_probability) || 0));
+    const clampedConf = Math.max(0, Math.min(1, Number(result.confidence) || 0));
 
     // Save result to health_scores table
     const [inserted] = await db
@@ -223,12 +238,12 @@ export async function computeAndTriggerRescore(customerId: string, orgId: string
       .values({
         customerId,
         orgId,
-        score: result.score,
-        churnProbability: result.churn_probability.toString(),
+        score: clampedScore,
+        churnProbability: clampedProb.toFixed(2),
         riskTier: result.risk_tier,
         topRiskFactors: result.top_risk_factors,
         recommendedAction: result.recommended_action,
-        confidence: result.confidence.toString(),
+        confidence: clampedConf.toFixed(2),
       })
       .returning();
 

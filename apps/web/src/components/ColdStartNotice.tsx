@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { Database, RefreshCw, Sparkles, Server } from 'lucide-react';
 
 interface ColdStartNoticeProps {
@@ -11,6 +11,8 @@ interface ColdStartNoticeProps {
   compact?: boolean;
 }
 
+const MAX_AUTO_RETRIES = 3;
+
 export function ColdStartNotice({
   isSlowLoading = false,
   error = null,
@@ -20,34 +22,52 @@ export function ColdStartNotice({
 }: ColdStartNoticeProps) {
   const [retrying, setRetrying] = useState(false);
   const [countdown, setCountdown] = useState(5);
-  const autoRetryEnabled = true;
+  const autoRetryCountRef = useRef(0);
+  const mountedRef = useRef(true);
 
-  // Auto-retry countdown timer when an error or slow state occurs
   useEffect(() => {
-    if (!autoRetryEnabled || (!error && !isSlowLoading)) return;
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
-    const timer = setInterval(() => {
-      setCountdown((prev) => {
-        if (prev <= 1) {
-          clearInterval(timer);
-          triggerRetry();
-          return 5;
-        }
-        return prev - 1;
-      });
-    }, 1000);
-
-    return () => clearInterval(timer);
-  }, [error, isSlowLoading, autoRetryEnabled]);
-
-  const triggerRetry = async () => {
+  const triggerRetry = useCallback(async () => {
     setRetrying(true);
     try {
       await onRetry();
     } finally {
-      setTimeout(() => setRetrying(false), 800);
+      setTimeout(() => {
+        if (mountedRef.current) setRetrying(false);
+      }, 800);
     }
-  };
+  }, [onRetry]);
+
+  // Reset retry counter when error clears
+  useEffect(() => {
+    if (!error) {
+      autoRetryCountRef.current = 0;
+      setCountdown(5);
+    }
+  }, [error]);
+
+  // Auto-retry countdown only after a failure (not while a request is already in-flight)
+  useEffect(() => {
+    if (!error || isSlowLoading || retrying) return;
+    if (autoRetryCountRef.current >= MAX_AUTO_RETRIES) return;
+
+    const timer = setTimeout(() => {
+      if (countdown <= 1) {
+        autoRetryCountRef.current += 1;
+        setCountdown(5);
+        void triggerRetry();
+      } else {
+        setCountdown((prev) => prev - 1);
+      }
+    }, 1000);
+
+    return () => clearTimeout(timer);
+  }, [error, isSlowLoading, retrying, countdown, triggerRetry]);
 
   if (compact) {
     return (

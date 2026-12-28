@@ -26,6 +26,7 @@ from scoring import (
 )
 from services import (
     call_groq_with_retry,
+    estimate_groq_cost,
     get_groq_client,
     get_supabase_client,
     jobs,
@@ -81,6 +82,7 @@ async def score_customer(request: ScoreCustomerRequest):
             total_tokens=total_tokens,
             cost=cost,
             endpoint="/score/customer",
+            model_used="scikit-learn-local",
         )
 
         return {
@@ -99,7 +101,7 @@ async def score_customer(request: ScoreCustomerRequest):
 
     try:
         shap_values = classifier.get_shap_values(features.model_dump())
-        prompt_content, shap_details_str, relevant_features = prepare_score_prompt_content(
+        prompt_content, _shap_details_str, relevant_features = prepare_score_prompt_content(
             features, score, prob, shap_values
         )
 
@@ -114,7 +116,7 @@ async def score_customer(request: ScoreCustomerRequest):
             max_tokens=800,
         )
         raw_content = response.choices[0].message.content
-        logger.info(f"GROQ response: {raw_content}")
+        logger.debug("GROQ scoring response received (%d chars)", len(raw_content or ""))
 
         # Parse and clamp values
         data = clean_and_parse_json(raw_content)
@@ -122,10 +124,11 @@ async def score_customer(request: ScoreCustomerRequest):
         data["churn_probability"] = prob
         validated = clamp_health_data(data)
 
-        prompt_tokens = getattr(response.usage, "prompt_tokens", 0)
-        completion_tokens = getattr(response.usage, "completion_tokens", 0)
+        usage = getattr(response, "usage", None)
+        prompt_tokens = getattr(usage, "prompt_tokens", None) or 0
+        completion_tokens = getattr(usage, "completion_tokens", None) or 0
         total_tokens = prompt_tokens + completion_tokens
-        cost = (prompt_tokens * 0.59 / 1000000) + (completion_tokens * 0.79 / 1000000)
+        cost = estimate_groq_cost(settings.MODEL_ID, prompt_tokens, completion_tokens)
 
         await save_health_score_and_usage(
             customer_id=request.customer_id,
@@ -134,6 +137,7 @@ async def score_customer(request: ScoreCustomerRequest):
             total_tokens=total_tokens,
             cost=cost,
             endpoint="/score/customer",
+            model_used=settings.MODEL_ID,
         )
 
         return {
@@ -160,6 +164,7 @@ async def score_customer(request: ScoreCustomerRequest):
             total_tokens=0,
             cost=0.0,
             endpoint="/score/customer",
+            model_used="scikit-learn-local",
         )
         return {
             "customer_id": request.customer_id,
@@ -246,11 +251,12 @@ async def score_customer_batch_job(batch_customers: list[CustomerJobItem]) -> li
                 total_tokens=0,
                 cost=0.0,
                 endpoint="/score/bulk-fallback",
+                model_used="scikit-learn-local",
             )
             return True
 
         try:
-            prompt_content, shap_details_str, relevant_features = prepare_score_prompt_content(
+            prompt_content, _shap_details_str, relevant_features = prepare_score_prompt_content(
                 features, score, prob, shap_values
             )
 
@@ -270,10 +276,11 @@ async def score_customer_batch_job(batch_customers: list[CustomerJobItem]) -> li
             data["churn_probability"] = prob
             validated = clamp_health_data(data)
 
-            prompt_tokens = getattr(response.usage, "prompt_tokens", 0)
-            completion_tokens = getattr(response.usage, "completion_tokens", 0)
+            usage = getattr(response, "usage", None)
+            prompt_tokens = getattr(usage, "prompt_tokens", None) or 0
+            completion_tokens = getattr(usage, "completion_tokens", None) or 0
             total_tokens = prompt_tokens + completion_tokens
-            cost = (prompt_tokens * 0.59 / 1000000) + (completion_tokens * 0.79 / 1000000)
+            cost = estimate_groq_cost(settings.MODEL_ID, prompt_tokens, completion_tokens)
 
             await save_health_score_and_usage(
                 customer_id=c.customer_id,
@@ -282,6 +289,7 @@ async def score_customer_batch_job(batch_customers: list[CustomerJobItem]) -> li
                 total_tokens=total_tokens,
                 cost=cost,
                 endpoint="/score/bulk",
+                model_used=settings.MODEL_ID,
             )
             return True
         except Exception as groq_err:
@@ -294,23 +302,25 @@ async def score_customer_batch_job(batch_customers: list[CustomerJobItem]) -> li
                 total_tokens=0,
                 cost=0.0,
                 endpoint="/score/bulk-fallback",
+                model_used="scikit-learn-local",
             )
             return True
 
     process_tasks = [process_single_valid(idx, c, feat_dict) for idx, (c, feat_dict) in enumerate(valid_samples)]
     process_results = await asyncio.gather(*process_tasks, return_exceptions=True)
 
-    results_map = {}
+    results_map: dict[tuple[str, str], bool] = {}
     valid_idx = 0
     for c, feat_dict in feat_results:
+        key = (c.org_id, c.customer_id)
         if feat_dict:
             res = process_results[valid_idx]
-            results_map[c.customer_id] = True if res is True else False
+            results_map[key] = res is True
             valid_idx += 1
         else:
-            results_map[c.customer_id] = False
+            results_map[key] = False
 
-    return [results_map[c.customer_id] for c in batch_customers]
+    return [results_map[(c.org_id, c.customer_id)] for c in batch_customers]
 
 
 async def run_bulk_scoring_job(job_id: str, customers: list[CustomerJobItem]):

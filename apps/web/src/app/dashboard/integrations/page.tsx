@@ -32,9 +32,12 @@ export default function IntegrationsPage() {
   const [isUploadModalOpen, setIsUploadModalOpen] = useState(false);
 
   const getWebhookUrl = (providerId: string) => {
-    let baseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api';
-    if (!baseUrl.endsWith('/api') && !baseUrl.endsWith('/api/')) {
-      baseUrl = baseUrl.replace(/\/$/, '') + '/api';
+    let baseUrl = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api').replace(
+      /\/+$/,
+      '',
+    );
+    if (!baseUrl.endsWith('/api')) {
+      baseUrl = `${baseUrl}/api`;
     }
     return `${baseUrl}/integrations/${providerId}/webhook`;
   };
@@ -57,6 +60,7 @@ export default function IntegrationsPage() {
       setDbIntegrations(data || []);
     } catch (err) {
       console.error('Error fetching integrations:', err);
+      toast.error('Failed to load integrations status.');
     } finally {
       setLoading(false);
     }
@@ -69,8 +73,13 @@ export default function IntegrationsPage() {
   const loadProviderJobs = async (providerId: string) => {
     setLoadingProviderJobs(true);
     try {
-      const jobsData = await fetchFromApi(`/integrations/${providerId}/jobs`);
-      setProviderJobs(jobsData || []);
+      const jobsData = await fetchFromApi('/integrations/jobs');
+      const list = Array.isArray(jobsData) ? jobsData : jobsData?.data || [];
+      setProviderJobs(
+        list.filter(
+          (job: any) => !job?.type || job.type.toLowerCase() === providerId.toLowerCase(),
+        ),
+      );
     } catch (err) {
       console.error(`Error loading jobs for ${providerId}:`, err);
       setProviderJobs([]);
@@ -95,7 +104,6 @@ export default function IntegrationsPage() {
         body: JSON.stringify({
           provider: providerId,
           status: nextStatus,
-          config: configForm,
         }),
       });
 
@@ -103,32 +111,9 @@ export default function IntegrationsPage() {
       toast.success(`${providerId} integration status updated to ${nextStatus}!`);
     } catch (err) {
       console.error('Error toggling integration:', err);
-      // Fallback local toggle in case of network issue
-      setDbIntegrations((prev) => {
-        const existing = prev.find((x) => x.provider === providerId);
-        if (existing) {
-          return prev.map((x) =>
-            x.provider === providerId
-              ? {
-                  ...x,
-                  status: isCurrentlyActive ? 'inactive' : 'active',
-                  lastSyncedAt: new Date().toISOString(),
-                }
-              : x,
-          );
-        } else {
-          return [
-            ...prev,
-            {
-              id: Math.random().toString(),
-              provider: providerId,
-              status: 'active',
-              lastSyncedAt: new Date().toISOString(),
-              config: configForm,
-            },
-          ];
-        }
-      });
+      toast.error(
+        `Failed to update ${providerId}: ${err instanceof Error ? err.message : 'Unknown error'}`,
+      );
     } finally {
       setActionLoading(null);
     }
@@ -147,6 +132,7 @@ export default function IntegrationsPage() {
         }),
       });
       await loadIntegrations();
+      setConfigForm({});
       toast.success('Configuration saved successfully!');
     } catch (err: any) {
       console.error('Save config failed:', err);
@@ -218,6 +204,7 @@ export default function IntegrationsPage() {
                   if (providerId === 'csv') {
                     setIsUploadModalOpen(true);
                   } else {
+                    setConfigForm({});
                     setSelectedGuideProvider(providerId);
                     const isActive = dbRecord ? dbRecord.status === 'active' : false;
                     setActiveTab(isActive ? 'status' : 'overview');
@@ -249,7 +236,10 @@ export default function IntegrationsPage() {
         loadingProviderJobs={loadingProviderJobs}
         copiedId={copiedId}
         onCopy={handleCopy}
-        onClose={() => setSelectedGuideProvider(null)}
+        onClose={() => {
+          setSelectedGuideProvider(null);
+          setConfigForm({});
+        }}
         onSaveSettings={handleSaveSettings}
         onToggle={handleToggle}
         getWebhookUrl={getWebhookUrl}

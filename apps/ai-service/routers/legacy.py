@@ -80,4 +80,4 @@ def retrain_model():
         return {"status": "success", "message": "Model retrained successfully"}
     except Exception as e:
         logger.error(f"Failed to retrain model: {e}")
-        raise HTTPException(status_code=500, detail=f"Failed to retrain model: {e}") from e
+        raise HTTPException(status_code=500, detail="Failed to retrain model") from e

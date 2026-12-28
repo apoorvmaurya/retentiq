@@ -47,7 +47,11 @@ const customOrigins = appUrlStr
   .map((o) => o.trim())
   .filter(Boolean);
 const allowedOrigins = Array.from(
-  new Set([...customOrigins, 'http://localhost:3000', 'http://localhost:4000']),
+  new Set(
+    process.env.NODE_ENV === 'production'
+      ? customOrigins
+      : [...customOrigins, 'http://localhost:3000', 'http://localhost:4000'],
+  ),
 );
 
 // ─── Global Middleware ───────────────────────────────────────────

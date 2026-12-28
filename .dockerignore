@@ -38,4 +38,7 @@ pg_logfile
 supabase
 *.py
 *.csv
+*.pem
+*.key
+*.p12
 skills-lock.json

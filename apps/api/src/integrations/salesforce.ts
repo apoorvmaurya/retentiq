@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { db, schema } from '../lib/db.js';
-import { eq } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 import { computeAndTriggerRescore } from '../lib/featureEngine.js';
 
 const router = Router();
@@ -13,16 +13,21 @@ const handleWebhook = async (req: Request, res: Response): Promise<void> => {
     const email = payload.email || payload.contact_email || '';
     let customer = null;
 
+    const paramOrgId = req.params.orgId as string | undefined;
     if (email) {
       customer = await db
         .select()
         .from(schema.customers)
-        .where(eq(schema.customers.email, email))
+        .where(
+          paramOrgId
+            ? and(eq(schema.customers.email, email), eq(schema.customers.orgId, paramOrgId))
+            : eq(schema.customers.email, email),
+        )
         .limit(1)
         .then((rows) => rows[0]);
     }
 
-    const orgId = (req.params.orgId as string | undefined) || customer?.orgId;
+    const orgId = paramOrgId || customer?.orgId;
 
     if (!orgId) {
       console.warn(
@@ -72,7 +77,7 @@ const handleWebhook = async (req: Request, res: Response): Promise<void> => {
       console.log(`[Salesforce webhook] Auto-created customer ${customer.id} for email ${email}`);
     }
 
-    const nps = payload.nps || payload.nps_score || 8;
+    const nps = payload.nps ?? payload.nps_score ?? 8;
     const renewalDate =
       payload.renewal_date || new Date(Date.now() + 50 * 24 * 60 * 60 * 1000).toISOString(); // 50 days from now
     const dealStage = payload.deal_stage || 'Closed Won';

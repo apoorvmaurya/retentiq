@@ -14,6 +14,7 @@ from schemas import FeatureDict
 def mock_select_best_model(monkeypatch):
     async def noop_select():
         return
+
     monkeypatch.setattr("main.select_best_model", noop_select)
     monkeypatch.setattr("services.select_best_model", noop_select)
 

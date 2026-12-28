@@ -35,7 +35,7 @@ def test_clamp_health_data():
     clamped = clamp_health_data(raw_data)
     assert clamped.health_score == 100
     assert clamped.churn_probability == 0.0
-    assert clamped.risk_tier == "medium"  # fallback
+    assert clamped.risk_tier == "low"  # derived from clamped score 100
     assert len(clamped.top_risk_factors) == 3
     assert clamped.confidence == 1.0
 

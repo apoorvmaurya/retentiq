@@ -17,17 +17,17 @@ def resolve_uuid(val: str, namespace: str) -> str:
         return str(uuid.uuid5(uuid.NAMESPACE_DNS, f"{namespace}:{val}"))
 
 
-def parse_date(val) -> datetime:
+def parse_date(val) -> datetime | None:
     """
     Helper to parse a date string or timestamp from database to a timezone-aware datetime.
     Supports native psycopg2 datetime instances and ISO timestamp strings.
+    Returns None when the value is missing or cannot be parsed.
     """
     if isinstance(val, datetime):
         if val.tzinfo is None:
             return val.replace(tzinfo=UTC)
         return val
     if isinstance(val, str):
-        # Convert string to datetime
         normalized = val.replace("Z", "+00:00")
         try:
             dt = datetime.fromisoformat(normalized)
@@ -36,13 +36,12 @@ def parse_date(val) -> datetime:
             return dt
         except Exception:
             try:
-                # Try parsing raw postgres format if fromisoformat fails
                 cleaned = normalized.split("+")[0].split(".")[0]
                 dt = datetime.strptime(cleaned, "%Y-%m-%d %H:%M:%S")
                 return dt.replace(tzinfo=UTC)
             except Exception:
-                return datetime.now(UTC)
-    return datetime.now(UTC)
+                return None
+    return None
 
 
 def compute_features(customer_id: str, org_id: str, supabase_client) -> dict:
@@ -108,7 +107,8 @@ def compute_features(customer_id: str, org_id: str, supabase_client) -> dict:
         etype = e.get("event_type")
         if etype in ("login", "user.login", "identify"):
             occurred = parse_date(e.get("occurred_at"))
-            logins_30d.append(occurred)
+            if occurred is not None:
+                logins_30d.append(occurred)
 
     logins_14d = [dt for dt in logins_30d if dt >= fourteen_days_ago]
     logins_7d = [dt for dt in logins_30d if dt >= seven_days_ago]
@@ -154,11 +154,18 @@ def compute_features(customer_id: str, org_id: str, supabase_client) -> dict:
     support_sentiment_score = 0.5
     if csat_events:
         total_score = 0.0
+        valid_count = 0
         for e in csat_events:
             payload = e.get("payload") or {}
-            rating = float(payload.get("rating", 3.0))  # 0-5 scale
+            raw_rating = payload.get("rating")
+            try:
+                rating = float(raw_rating) if raw_rating is not None else 3.0
+            except (TypeError, ValueError):
+                continue
             total_score += (rating - 2.5) / 2.5  # map 0-5 to -1 to +1
-        support_sentiment_score = total_score / len(csat_events)
+            valid_count += 1
+        if valid_count > 0:
+            support_sentiment_score = total_score / valid_count
 
     # 9. billing_events count (failures or cancels)
     billing_events_list = []
@@ -173,22 +180,25 @@ def compute_features(customer_id: str, org_id: str, supabase_client) -> dict:
     onboarding_time = 0.0
     if created_at_val:
         created_at_dt = parse_date(created_at_val)
-        try:
-            first_event_res = (
-                supabase_client.table("events")
-                .select("occurred_at")
-                .eq("customer_id", db_cust_id)
-                .order("occurred_at", desc=False)
-                .limit(1)
-                .execute()
-            )
-            first_event_data = first_event_res.data or []
-            if first_event_data:
-                first_event_dt = parse_date(first_event_data[0].get("occurred_at"))
-                diff = first_event_dt - created_at_dt
-                onboarding_time = max(0.1, diff.total_seconds() / 86400.0)
-        except Exception as ex:
-            logger.error(f"Failed to compute onboarding time: {ex}")
+        if created_at_dt is not None:
+            try:
+                first_event_res = (
+                    supabase_client.table("events")
+                    .select("occurred_at")
+                    .eq("customer_id", db_cust_id)
+                    .eq("org_id", db_org_id)
+                    .order("occurred_at", desc=False)
+                    .limit(1)
+                    .execute()
+                )
+                first_event_data = first_event_res.data or []
+                if first_event_data:
+                    first_event_dt = parse_date(first_event_data[0].get("occurred_at"))
+                    if first_event_dt is not None:
+                        diff = first_event_dt - created_at_dt
+                        onboarding_time = max(0.1, diff.total_seconds() / 86400.0)
+            except Exception as ex:
+                logger.error(f"Failed to compute onboarding time: {ex}")
 
     # 11 & 12. NPS and Renewal proximity from CRM sync
     nps_csat_score = 8.0
@@ -198,6 +208,7 @@ def compute_features(customer_id: str, org_id: str, supabase_client) -> dict:
             supabase_client.table("events")
             .select("payload")
             .eq("customer_id", db_cust_id)
+            .eq("org_id", db_org_id)
             .eq("event_type", "crm_sync")
             .order("occurred_at", desc=True)
             .limit(1)
@@ -206,12 +217,15 @@ def compute_features(customer_id: str, org_id: str, supabase_client) -> dict:
         crm_data = crm_res.data or []
         if crm_data:
             payload = crm_data[0].get("payload") or {}
-            if "nps_score" in payload:
-                nps_csat_score = float(payload.get("nps_score", 8.0))
-            if "renewal_date" in payload:
-                ren_date_str = payload.get("renewal_date")
-                if ren_date_str:
-                    ren_date = parse_date(ren_date_str)
+            if payload.get("nps_score") is not None:
+                try:
+                    nps_csat_score = float(payload["nps_score"])
+                except (TypeError, ValueError):
+                    pass
+            ren_date_str = payload.get("renewal_date")
+            if ren_date_str:
+                ren_date = parse_date(ren_date_str)
+                if ren_date is not None:
                     diff = ren_date - now
                     renewal_proximity = float(max(0, diff.days))
     except Exception as ex:
@@ -233,5 +247,5 @@ def compute_features(customer_id: str, org_id: str, supabase_client) -> dict:
         "plan_tier": plan_tier,
     }
 
-    logger.info(f"Computed features for customer {customer_id}: {features}")
+    logger.debug(f"Computed features for customer {customer_id}: {features}")
     return features

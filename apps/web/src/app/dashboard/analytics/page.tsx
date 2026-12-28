@@ -84,8 +84,8 @@ const getSegmentColorClass = (tier: string) => {
 };
 
 const getHeatmapColor = (tier: string, percentage: number) => {
-  if (percentage < 15) return 'bg-slate-950 text-slate-700';
-  if (percentage < 35) return 'bg-slate-900 text-slate-500';
+  if (percentage < 15) return 'bg-slate-950 text-slate-400';
+  if (percentage < 35) return 'bg-slate-900 text-slate-300';
 
   switch (tier) {
     case 'low':
@@ -105,16 +105,16 @@ const getHeatmapColor = (tier: string, percentage: number) => {
       if (percentage >= 60) return 'bg-rose-600/70 text-rose-100';
       return 'bg-rose-950/20 text-rose-400';
     default:
-      return 'bg-slate-900 text-slate-500';
+      return 'bg-slate-900 text-slate-300';
   }
 };
 
 const getCohortCellClass = (percentage: number | null) => {
-  if (percentage === null) return 'text-slate-600';
+  if (percentage === null) return 'text-slate-500';
   if (percentage >= 90) return 'bg-emerald-500/10 text-emerald-400 font-bold';
   if (percentage >= 80) return 'bg-cyan-600/10 text-cyan-400 font-bold';
   if (percentage >= 60) return 'bg-cyan-700/10 text-cyan-300';
-  return 'bg-slate-900/50 text-slate-400';
+  return 'bg-slate-900/50 text-slate-300';
 };
 
 export default function AnalyticsPage() {
@@ -128,20 +128,28 @@ export default function AnalyticsPage() {
   const loadAnalyticsData = async () => {
     try {
       setLoading(true);
-      const overviewData = await fetchFromApi('/analytics/overview');
-      setOverview(overviewData);
+      const [overviewRes, distRes, historyRes, adoptionRes, cohortsRes] = await Promise.allSettled([
+        fetchFromApi('/analytics/overview'),
+        fetchFromApi('/analytics/score-distribution'),
+        fetchFromApi('/analytics/roi-history'),
+        fetchFromApi('/analytics/feature-adoption'),
+        fetchFromApi('/analytics/cohort-retention'),
+      ]);
 
-      const distData = await fetchFromApi('/analytics/score-distribution');
-      setDistribution(distData);
+      if (overviewRes.status === 'fulfilled') setOverview(overviewRes.value);
+      else console.error('Failed to load analytics overview:', overviewRes.reason);
 
-      const historyData = await fetchFromApi('/analytics/roi-history');
-      setRoiHistory(historyData);
+      if (distRes.status === 'fulfilled') setDistribution(distRes.value);
+      else console.error('Failed to load score distribution:', distRes.reason);
 
-      const adoptionData = await fetchFromApi('/analytics/feature-adoption');
-      setFeatureAdoption(adoptionData);
+      if (historyRes.status === 'fulfilled') setRoiHistory(historyRes.value);
+      else console.error('Failed to load ROI history:', historyRes.reason);
 
-      const cohortsData = await fetchFromApi('/analytics/cohort-retention');
-      setCohorts(cohortsData);
+      if (adoptionRes.status === 'fulfilled') setFeatureAdoption(adoptionRes.value);
+      else console.error('Failed to load feature adoption:', adoptionRes.reason);
+
+      if (cohortsRes.status === 'fulfilled') setCohorts(cohortsRes.value);
+      else console.error('Failed to load cohort retention:', cohortsRes.reason);
     } catch (err) {
       console.error('Error loading analytics data:', err);
     } finally {
@@ -156,8 +164,14 @@ export default function AnalyticsPage() {
   const handleExportCSV = () => {
     if (!overview || !distribution) return;
 
+    const escapeCsvCell = (val: unknown): string => {
+      const str = String(val ?? '');
+      const neutralized = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+      return `"${neutralized.replace(/"/g, '""')}"`;
+    };
+
     const csvRows = [
-      ['ChurnRadar Customer Health Analytics Report'],
+      ['RetentIQ Customer Health Analytics Report'],
       ['Generated At', new Date().toLocaleString()],
       [],
       ['Metric', 'Value'],
@@ -168,29 +182,28 @@ export default function AnalyticsPage() {
       ['Monthly Recurring Revenue (MRR) At Risk ($)', overview.revenue_at_risk],
       [],
       ['Risk Segment Distribution', 'Count'],
-      ['Critical Risk (0-39)', distribution.critical || 0],
-      ['High Risk (40-69)', distribution.high || 0],
-      ['Medium Risk (70-79)', distribution.medium || 0],
+      ['Critical Risk (0-24)', distribution.critical || 0],
+      ['High Risk (25-49)', distribution.high || 0],
+      ['Medium Risk (50-79)', distribution.medium || 0],
       ['Low Risk (80-100)', distribution.low || 0],
       [],
       ['Month', 'Accounts Saved', 'Revenue Recovered ($)'],
       ...roiHistory.map((item) => [item.month, item.accountsSaved, item.revenueSaved]),
     ];
 
-    const csvContent =
-      'data:text/csv;charset=utf-8,' +
-      csvRows.map((e) => e.map((val) => `"${val}"`).join(',')).join('\n');
-
-    const encodedUri = encodeURI(csvContent);
+    const csvContent = csvRows.map((row) => row.map(escapeCsvCell).join(',')).join('\r\n');
+    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
-    link.setAttribute('href', encodedUri);
+    link.setAttribute('href', url);
     link.setAttribute(
       'download',
-      `churnradar_analytics_export_${new Date().toISOString().slice(0, 10)}.csv`,
+      `retentiq_analytics_export_${new Date().toISOString().slice(0, 10)}.csv`,
     );
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
+    URL.revokeObjectURL(url);
   };
 
   return (

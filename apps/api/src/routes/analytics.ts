@@ -14,7 +14,7 @@ router.get('/overview', async (req: Request, res: Response, next: NextFunction) 
   try {
     const orgId = req.user!.org_id;
 
-    // Subquery to get latest health score with row number partition
+    // Subquery scoped to orgId to get latest health score without scanning other tenants
     const hsSub = db
       .select({
         customerId: schema.healthScores.customerId,
@@ -25,6 +25,7 @@ router.get('/overview', async (req: Request, res: Response, next: NextFunction) 
           ),
       })
       .from(schema.healthScores)
+      .where(eq(schema.healthScores.orgId, orgId))
       .as('hs_sub');
 
     const result = await db
@@ -110,6 +111,7 @@ router.get('/score-distribution', async (req: Request, res: Response, next: Next
           ),
       })
       .from(schema.healthScores)
+      .where(eq(schema.healthScores.orgId, orgId))
       .as('hs_sub');
 
     const distRows = await db
@@ -174,6 +176,7 @@ router.get('/feature-adoption', async (req: Request, res: Response, next: NextFu
           ),
       })
       .from(schema.healthScores)
+      .where(eq(schema.healthScores.orgId, orgId))
       .as('hs_sub');
 
     const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 3600 * 1000);
@@ -199,7 +202,7 @@ router.get('/feature-adoption', async (req: Request, res: Response, next: NextFu
           ),
       })
       .from(schema.events)
-      .where(gte(schema.events.occurredAt, thirtyDaysAgo))
+      .where(and(eq(schema.events.orgId, orgId), gte(schema.events.occurredAt, thirtyDaysAgo)))
       .groupBy(schema.events.customerId)
       .as('event_agg');
 
@@ -317,8 +320,12 @@ router.get('/cohort-retention', async (req: Request, res: Response, next: NextFu
 
     for (const customer of customersList) {
       const date = new Date(customer.createdAt!);
-      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}`;
-      const label = date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
+      const key = `${date.getUTCFullYear()}-${String(date.getUTCMonth() + 1).padStart(2, '0')}`;
+      const label = date.toLocaleDateString('en-US', {
+        month: 'long',
+        year: 'numeric',
+        timeZone: 'UTC',
+      });
 
       if (!cohorts[key]) {
         cohorts[key] = { label, customers: [] };
@@ -328,10 +335,10 @@ router.get('/cohort-retention', async (req: Request, res: Response, next: NextFu
 
     const sortedKeys = Object.keys(cohorts).sort();
     const intervals = [
-      { key: 'm1', start: 0, field: 'hasM1' as const },
-      { key: 'm3', start: 60, field: 'hasM3' as const },
-      { key: 'm6', start: 150, field: 'hasM6' as const },
-      { key: 'm12', start: 330, field: 'hasM12' as const },
+      { key: 'm1', start: 30, field: 'hasM1' as const },
+      { key: 'm3', start: 90, field: 'hasM3' as const },
+      { key: 'm6', start: 180, field: 'hasM6' as const },
+      { key: 'm12', start: 360, field: 'hasM12' as const },
     ];
 
     const result = [];

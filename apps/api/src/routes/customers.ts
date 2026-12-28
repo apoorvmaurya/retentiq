@@ -1,9 +1,12 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { db, schema } from '../lib/db.js';
-import { eq, desc, asc, and, sql, count } from 'drizzle-orm';
+import { eq, desc, asc, and, or, ilike, sql, count } from 'drizzle-orm';
 import { z } from 'zod';
+import { validateBody } from '../middleware/validate.js';
 
 const router = Router();
+const uuidSchema = z.string().uuid();
+const riskTierEnum = z.enum(['low', 'medium', 'high', 'critical']);
 
 /**
  * GET /api/customers
@@ -13,6 +16,8 @@ const router = Router();
  * @query sort - Sort field: 'score' | 'name' | 'last_seen' (default 'name')
  * @query order - Sort direction: 'asc' | 'desc' (default 'asc')
  * @query risk_tier - Filter by risk tier: 'low' | 'medium' | 'high' | 'critical'
+ * @query plan_tier - Filter by plan tier
+ * @query search - Case-insensitive search across name, email, and company
  */
 router.get('/', async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -21,11 +26,23 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
     const limit = Math.min(100, Math.max(1, parseInt(req.query.limit as string) || 25));
     const sort = (req.query.sort as string) || 'name';
     const order = (req.query.order as string) === 'desc' ? 'desc' : 'asc';
-    const riskTier = req.query.risk_tier as string | undefined;
+    const riskTierRaw = req.query.risk_tier as string | undefined;
+    const planTier = (req.query.plan_tier as string | undefined)?.trim();
+    const search = (req.query.search as string | undefined)?.trim();
+
+    let riskTier: 'low' | 'medium' | 'high' | 'critical' | undefined;
+    if (riskTierRaw) {
+      const parsedRisk = riskTierEnum.safeParse(riskTierRaw);
+      if (!parsedRisk.success) {
+        res.status(400).json({ error: 'Invalid risk_tier filter', code: 'VALIDATION_ERROR' });
+        return;
+      }
+      riskTier = parsedRisk.data;
+    }
 
     const offset = (page - 1) * limit;
 
-    // Subquery to get latest health score with row number partition
+    // Subquery scoped to orgId to get latest health score without scanning other tenants
     const hsSub = db
       .select({
         id: schema.healthScores.id,
@@ -43,15 +60,26 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
           ),
       })
       .from(schema.healthScores)
+      .where(eq(schema.healthScores.orgId, orgId))
       .as('hs_sub');
 
-    let conditions = eq(schema.customers.orgId, orgId);
+    const conditionParts = [eq(schema.customers.orgId, orgId)];
     if (riskTier) {
-      conditions = and(
-        conditions,
-        eq(hsSub.riskTier, riskTier as 'low' | 'medium' | 'high' | 'critical'),
-      ) as any;
+      conditionParts.push(eq(hsSub.riskTier, riskTier));
     }
+    if (planTier && planTier.toLowerCase() !== 'all') {
+      conditionParts.push(eq(schema.customers.planTier, planTier));
+    }
+    if (search) {
+      const pattern = `%${search}%`;
+      const searchCond = or(
+        ilike(schema.customers.name, pattern),
+        ilike(schema.customers.email, pattern),
+        ilike(schema.customers.company, pattern),
+      );
+      if (searchCond) conditionParts.push(searchCond);
+    }
+    const conditions = and(...conditionParts);
 
     let orderByFn;
     if (sort === 'score') {
@@ -99,7 +127,7 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
     ]);
 
     const data = customersList.map((row) => {
-      const healthScore = row.healthScore?.score !== null ? row.healthScore : null;
+      const healthScore = row.healthScore?.id != null ? row.healthScore : null;
       return {
         ...row,
         healthScore,
@@ -114,11 +142,15 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
 
 /**
  * GET /api/customers/:id
- * Get detailed customer profile with latest health score and last 20 events.
+ * Get detailed customer profile with latest health score and recent activity.
  */
 router.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const id = req.params.id as string;
+    if (!uuidSchema.safeParse(id).success) {
+      res.status(400).json({ error: 'Invalid customer ID format', code: 'INVALID_ID' });
+      return;
+    }
     const orgId = req.user!.org_id;
 
     const customer = await db
@@ -132,32 +164,36 @@ router.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
       return;
     }
 
-    const healthHistory = await db
-      .select()
-      .from(schema.healthScores)
-      .where(eq(schema.healthScores.customerId, id))
-      .orderBy(desc(schema.healthScores.scoredAt));
+    const [healthHistory, eventsList, alertsList, retentionActionsList] = await Promise.all([
+      db
+        .select()
+        .from(schema.healthScores)
+        .where(and(eq(schema.healthScores.customerId, id), eq(schema.healthScores.orgId, orgId)))
+        .orderBy(desc(schema.healthScores.scoredAt))
+        .limit(50),
+      db
+        .select()
+        .from(schema.events)
+        .where(and(eq(schema.events.customerId, id), eq(schema.events.orgId, orgId)))
+        .orderBy(desc(schema.events.occurredAt))
+        .limit(20),
+      db
+        .select()
+        .from(schema.alerts)
+        .where(and(eq(schema.alerts.customerId, id), eq(schema.alerts.orgId, orgId)))
+        .orderBy(desc(schema.alerts.triggeredAt))
+        .limit(50),
+      db
+        .select()
+        .from(schema.retentionActions)
+        .where(
+          and(eq(schema.retentionActions.customerId, id), eq(schema.retentionActions.orgId, orgId)),
+        )
+        .orderBy(desc(schema.retentionActions.actionedAt))
+        .limit(50),
+    ]);
 
     const latestScore = healthHistory[0] || null;
-
-    const eventsList = await db
-      .select()
-      .from(schema.events)
-      .where(eq(schema.events.customerId, id))
-      .orderBy(desc(schema.events.occurredAt))
-      .limit(20);
-
-    const alertsList = await db
-      .select()
-      .from(schema.alerts)
-      .where(eq(schema.alerts.customerId, id))
-      .orderBy(desc(schema.alerts.triggeredAt));
-
-    const retentionActionsList = await db
-      .select()
-      .from(schema.retentionActions)
-      .where(eq(schema.retentionActions.customerId, id))
-      .orderBy(desc(schema.retentionActions.actionedAt));
 
     res.json({
       profile: { ...customer[0], healthScore: latestScore },
@@ -171,8 +207,6 @@ router.get('/:id', async (req: Request, res: Response, next: NextFunction) => {
   }
 });
 
-import { validateBody } from '../middleware/validate.js';
-
 const notesSchema = z.object({
   notes: z.string().max(2000, 'Notes must be 2000 characters or less'),
 });
@@ -183,6 +217,10 @@ router.put(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const id = req.params.id as string;
+      if (!uuidSchema.safeParse(id).success) {
+        res.status(400).json({ error: 'Invalid customer ID format', code: 'INVALID_ID' });
+        return;
+      }
       const orgId = req.user!.org_id;
       const data = req.body;
 
@@ -226,6 +264,10 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const id = req.params.id as string;
+      if (!uuidSchema.safeParse(id).success) {
+        res.status(400).json({ error: 'Invalid customer ID format', code: 'INVALID_ID' });
+        return;
+      }
       const orgId = req.user!.org_id;
       const { steps } = req.body;
 
@@ -242,37 +284,37 @@ router.post(
         return;
       }
 
-      // 2. Create retention action record
-      const [action] = await db
-        .insert(schema.retentionActions)
-        .values({
-          orgId,
-          customerId: id,
-          actionType: 'AI Playbook: Churn Mitigation',
-          outcome: 'in_progress',
-          revenueSaved: customer.mrr,
-        })
-        .returning();
-
-      // 3. Create tasks for each step
-      const createdTasks = [];
       const dueDate = new Date();
-      dueDate.setDate(dueDate.getDate() + 7); // Default due date to 7 days from now
+      dueDate.setDate(dueDate.getDate() + 7);
 
-      for (const step of steps) {
-        const [task] = await db
-          .insert(schema.tasks)
+      const { action, createdTasks } = await db.transaction(async (tx) => {
+        const [newAction] = await tx
+          .insert(schema.retentionActions)
           .values({
             orgId,
             customerId: id,
-            title: `[AI Playbook] ${step.headline}`,
-            description: step.detail,
-            dueDate,
-            status: 'pending',
+            actionType: 'AI Playbook: Churn Mitigation',
+            outcome: 'in_progress',
+            revenueSaved: customer.mrr,
           })
           .returning();
-        createdTasks.push(task);
-      }
+
+        const newTasks = await tx
+          .insert(schema.tasks)
+          .values(
+            steps.map((step: { step: number; headline: string; detail: string }) => ({
+              orgId,
+              customerId: id,
+              title: `[AI Playbook] ${step.headline}`,
+              description: step.detail,
+              dueDate,
+              status: 'pending' as const,
+            })),
+          )
+          .returning();
+
+        return { action: newAction, createdTasks: newTasks };
+      });
 
       res.json({
         success: true,

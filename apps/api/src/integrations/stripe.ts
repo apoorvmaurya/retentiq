@@ -91,12 +91,20 @@ const handleWebhook = async (req: Request, res: Response): Promise<void> => {
       customerId = invoice.subscription?.metadata?.customer_id || null;
     }
 
+    const paramOrgId = req.params.orgId as string | undefined;
+    const isUuid = (val: string) =>
+      /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(val);
+
     let customer: any = null;
-    if (customerId) {
+    if (customerId && isUuid(customerId)) {
       customer = await db
         .select()
         .from(schema.customers)
-        .where(eq(schema.customers.id, customerId))
+        .where(
+          paramOrgId
+            ? and(eq(schema.customers.id, customerId), eq(schema.customers.orgId, paramOrgId))
+            : eq(schema.customers.id, customerId),
+        )
         .limit(1)
         .then((rows) => rows[0]);
     }
@@ -105,12 +113,16 @@ const handleWebhook = async (req: Request, res: Response): Promise<void> => {
       customer = await db
         .select()
         .from(schema.customers)
-        .where(eq(schema.customers.email, email))
+        .where(
+          paramOrgId
+            ? and(eq(schema.customers.email, email), eq(schema.customers.orgId, paramOrgId))
+            : eq(schema.customers.email, email),
+        )
         .limit(1)
         .then((rows) => rows[0]);
     }
 
-    const orgId = (req.params.orgId as string | undefined) || customer?.orgId;
+    const orgId = paramOrgId || customer?.orgId;
 
     if (!orgId) {
       console.warn(

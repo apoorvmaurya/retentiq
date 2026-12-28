@@ -5,7 +5,18 @@ export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get('code');
   const token = searchParams.get('token');
-  const next = searchParams.get('next') ?? '/dashboard';
+  const rawNext = searchParams.get('next') ?? '/dashboard';
+  let next = '/dashboard';
+  if (rawNext.startsWith('/') && !rawNext.startsWith('//')) {
+    try {
+      const candidate = new URL(rawNext, origin);
+      if (candidate.origin === origin) {
+        next = `${candidate.pathname}${candidate.search}${candidate.hash}`;
+      }
+    } catch {
+      next = '/dashboard';
+    }
+  }
 
   if (code) {
     const supabase = await createClient();
@@ -24,19 +35,25 @@ export async function GET(request: Request) {
           const accessToken = session?.access_token;
 
           if (accessToken) {
-            let apiUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api';
-            if (!apiUrl.endsWith('/api') && !apiUrl.endsWith('/api/')) {
-              apiUrl = apiUrl.replace(/\/$/, '') + '/api';
+            let apiUrl = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api').replace(
+              /\/+$/,
+              '',
+            );
+            if (!apiUrl.endsWith('/api')) {
+              apiUrl = `${apiUrl}/api`;
             }
 
             try {
-              const res = await fetch(`${apiUrl}/users/invites/accept/${token}`, {
-                method: 'POST',
-                headers: {
-                  Authorization: `Bearer ${accessToken}`,
-                  'Content-Type': 'application/json',
+              const res = await fetch(
+                `${apiUrl}/users/invites/accept/${encodeURIComponent(token)}`,
+                {
+                  method: 'POST',
+                  headers: {
+                    Authorization: `Bearer ${accessToken}`,
+                    'Content-Type': 'application/json',
+                  },
                 },
-              });
+              );
               if (res.ok) {
                 return NextResponse.redirect(`${origin}/dashboard`);
               }

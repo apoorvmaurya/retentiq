@@ -33,7 +33,7 @@ export function CsvUploadModal({ isOpen, onClose, onSuccess }: CsvUploadModalPro
     setUploadWarnings(null);
     setUploadSuccess(null);
 
-    if (!file.name.endsWith('.csv')) {
+    if (!file.name.toLowerCase().endsWith('.csv')) {
       setUploadError('Only CSV files are allowed');
       setUploadFile(null);
       return;
@@ -49,8 +49,8 @@ export function CsvUploadModal({ isOpen, onClose, onSuccess }: CsvUploadModalPro
 
     const reader = new FileReader();
     reader.onload = (e) => {
-      const text = e.target?.result as string;
-      const firstLine = text.split('\n')[0] || '';
+      const text = ((e.target?.result as string) || '').replace(/^\uFEFF/, '');
+      const firstLine = text.split(/\r?\n/)[0] || '';
       const headers = firstLine.split(',').map((h) => h.trim().replace(/^["']|["']$/g, ''));
 
       const required = ['customer_id', 'event_type', 'occurred_at'];
@@ -82,9 +82,12 @@ export function CsvUploadModal({ isOpen, onClose, onSuccess }: CsvUploadModalPro
       const formData = new FormData();
       formData.append('file', uploadFile);
 
-      let baseUrl = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api';
-      if (!baseUrl.endsWith('/api') && !baseUrl.endsWith('/api/')) {
-        baseUrl = baseUrl.replace(/\/$/, '') + '/api';
+      let baseUrl = (process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000/api').replace(
+        /\/+$/,
+        '',
+      );
+      if (!baseUrl.endsWith('/api')) {
+        baseUrl = `${baseUrl}/api`;
       }
 
       const response = await fetch(`${baseUrl}/integrations/csv/upload`, {

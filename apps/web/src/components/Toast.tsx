@@ -86,7 +86,11 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     <ToastContext.Provider value={{ toast: { success, error, info, warning } }}>
       {children}
       {/* Toast Portal Container */}
-      <div className="fixed bottom-6 right-6 z-[9999] flex flex-col gap-3 w-full max-w-sm pointer-events-none select-none">
+      <div
+        role="status"
+        aria-live="polite"
+        className="fixed bottom-6 right-6 z-[9999] flex flex-col gap-3 w-full max-w-sm pointer-events-none select-none"
+      >
         <AnimatePresence>
           {toasts.map((t) => {
             const styles = getToastStyles(t.type);
@@ -106,6 +110,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
                 </div>
                 <button
                   onClick={() => removeToast(t.id)}
+                  aria-label="Dismiss notification"
                   className="text-slate-500 hover:text-slate-300 transition-colors shrink-0 p-0.5 rounded-lg hover:bg-white/[0.04] cursor-pointer"
                 >
                   <X className="w-3.5 h-3.5" />

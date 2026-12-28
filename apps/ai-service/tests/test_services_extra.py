@@ -84,6 +84,7 @@ async def test_select_best_model():
             mock_get.return_value = mock_response
             await select_best_model()
             from services import settings
+
             assert settings.MODEL_ID == "openai/gpt-oss-20b"
             assert settings.PLAYBOOK_MODEL_ID == "openai/gpt-oss-120b"
 
@@ -108,12 +109,17 @@ async def test_save_health_score_and_usage():
         await save_health_score_and_usage("cust-1", "org-1", output, 150, 0.001, "/api/score")
 
 
-def test_churn_classifier_methods():
-    clf = ChurnClassifier()
-    # Test load with dummy non-existent model
-    clf.load_model()
-    assert clf.model is not None
+def test_churn_classifier_methods(tmp_path):
+    clf = ChurnClassifier(model_path=str(tmp_path / "test_churn_model.pkl"))
+    # Missing model path should return False without crashing
+    assert clf.load_model() is False
+    assert clf.model is None
 
-    # Test baseline synthetic training
+    # Test baseline synthetic training without overwriting committed churn_model.pkl
     clf.train_model(supabase_client=None, force=True)
     assert clf.model is not None
+
+    # Verify saved model loads back cleanly
+    clf_loaded = ChurnClassifier(model_path=str(tmp_path / "test_churn_model.pkl"))
+    assert clf_loaded.load_model() is True
+    assert clf_loaded.model is not None

@@ -4,7 +4,8 @@ import { eq, desc, and, gte, count } from 'drizzle-orm';
 
 const router = Router();
 
-const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://127.0.0.1:8000';
+const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+const uuidSchema = z.string().uuid();
 
 /**
  * GET /api/health-scores
@@ -79,6 +80,7 @@ router.post(
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ customers: customersPayload }),
+        signal: AbortSignal.timeout(15000),
       });
 
       if (!response.ok) {
@@ -101,6 +103,10 @@ router.post(
 router.get('/:customer_id/history', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const customer_id = req.params.customer_id as string;
+    if (!uuidSchema.safeParse(customer_id).success) {
+      res.status(400).json({ error: 'Invalid customer ID format', code: 'INVALID_ID' });
+      return;
+    }
     const orgId = req.user!.org_id;
 
     const ninetyDaysAgo = new Date();

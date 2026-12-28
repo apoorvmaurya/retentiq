@@ -37,6 +37,9 @@ export default function PlaybookDrawer({
           />
           {/* Slide-over panel */}
           <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label="CSM Churn Playbook"
             initial={{ x: '100%' }}
             animate={{ x: 0 }}
             exit={{ x: '100%' }}
@@ -58,6 +61,7 @@ export default function PlaybookDrawer({
                 </div>
                 <button
                   onClick={() => setPlaybookOpen(false)}
+                  aria-label="Close playbook drawer"
                   className="p-1.5 hover:bg-[#152347]/45 border border-transparent hover:border-[#152347] rounded-lg text-slate-400 hover:text-slate-200 transition-colors cursor-pointer"
                 >
                   <X className="w-5 h-5" />
@@ -78,7 +82,7 @@ export default function PlaybookDrawer({
                 </div>
               ) : playbookSteps.length === 0 ? (
                 <div className="py-12 text-center text-slate-500 italic text-sm">
-                  Failed to query Groq playbook. Please try again.
+                  Failed to generate playbook. Please try again.
                 </div>
               ) : (
                 <div className="space-y-6">
@@ -98,7 +102,11 @@ export default function PlaybookDrawer({
             </div>
 
             <div className="border-t border-[#152347] pt-6 mt-6 flex items-center gap-3">
-              <button onClick={onConfirm} className="btn-primary flex-1">
+              <button
+                onClick={onConfirm}
+                disabled={playbookLoading || playbookSteps.length === 0}
+                className="btn-primary flex-1 disabled:opacity-50 disabled:cursor-not-allowed"
+              >
                 Confirm & Dispatch Playbook
               </button>
             </div>

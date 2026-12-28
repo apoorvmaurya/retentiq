@@ -1,6 +1,6 @@
 import { Router, Request, Response } from 'express';
 import { db, schema } from '../lib/db.js';
-import { eq } from 'drizzle-orm';
+import { eq, and } from 'drizzle-orm';
 import { computeAndTriggerRescore } from '../lib/featureEngine.js';
 
 const router = Router();
@@ -16,24 +16,43 @@ const handleWebhook = async (req: Request, res: Response): Promise<void> => {
       return;
     }
 
+    const paramOrgId = req.params.orgId as string | undefined;
+    const isUuid =
+      /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(
+        distinctId,
+      );
+
     // Resolve customer
-    let customer = await db
-      .select()
-      .from(schema.customers)
-      .where(eq(schema.customers.id, distinctId))
-      .limit(1)
-      .then((rows) => rows[0]);
+    let customer = isUuid
+      ? await db
+          .select()
+          .from(schema.customers)
+          .where(
+            paramOrgId
+              ? and(eq(schema.customers.id, distinctId), eq(schema.customers.orgId, paramOrgId))
+              : eq(schema.customers.id, distinctId),
+          )
+          .limit(1)
+          .then((rows) => rows[0])
+      : undefined;
 
     if (!customer && event.properties?.email) {
       customer = await db
         .select()
         .from(schema.customers)
-        .where(eq(schema.customers.email, event.properties.email))
+        .where(
+          paramOrgId
+            ? and(
+                eq(schema.customers.email, event.properties.email),
+                eq(schema.customers.orgId, paramOrgId),
+              )
+            : eq(schema.customers.email, event.properties.email),
+        )
         .limit(1)
         .then((rows) => rows[0]);
     }
 
-    const orgId = (req.params.orgId as string | undefined) || customer?.orgId;
+    const orgId = paramOrgId || customer?.orgId;
 
     if (!orgId) {
       console.warn(

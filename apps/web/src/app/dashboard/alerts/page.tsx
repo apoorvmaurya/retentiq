@@ -159,6 +159,9 @@ export default function AlertsPage() {
                     </div>
                   </div>
                   <button
+                    role="switch"
+                    aria-checked={slackEnabled}
+                    aria-label="Toggle Slack notifications"
                     onClick={() => setSlackEnabled(!slackEnabled)}
                     className={`w-10 h-6 rounded-full p-0.5 transition-colors cursor-pointer ${
                       slackEnabled ? 'bg-[#00D4FF]' : 'bg-white/[0.08]'
@@ -186,6 +189,9 @@ export default function AlertsPage() {
                     </div>
                   </div>
                   <button
+                    role="switch"
+                    aria-checked={emailEnabled}
+                    aria-label="Toggle email notifications"
                     onClick={() => setEmailEnabled(!emailEnabled)}
                     className={`w-10 h-6 rounded-full p-0.5 transition-colors cursor-pointer ${
                       emailEnabled ? 'bg-[#00D4FF]' : 'bg-white/[0.08]'

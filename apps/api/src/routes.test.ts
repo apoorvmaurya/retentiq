@@ -43,10 +43,6 @@ app.post('/api/stripe/webhook', (req, res) => {
   res.json({ ok: true });
 });
 
-app.get('/api/invites/accept/test', (req, res) => {
-  res.json({ user: req.user });
-});
-
 describe('RetentIQ API Routes & Middleware Tests', () => {
   beforeAll(async () => {
     // Clear database to ensure test isolation and correct fallback org selection
@@ -172,11 +168,10 @@ describe('RetentIQ API Routes & Middleware Tests', () => {
       process.env.NODE_ENV = 'production';
       try {
         const response = await request(app)
-          .get('/api/invites/accept/test')
+          .post('/api/users/invites/accept/test')
           .set('Authorization', 'Bearer invite-token');
-        expect(response.status).toBe(200);
-        expect(response.body.user).toHaveProperty('id', '07898715-c17c-4e76-9d0a-35acb50be73f');
-        expect(response.body.user).toHaveProperty('org_id', '');
+        expect(response.status).toBe(404);
+        expect(response.body).toHaveProperty('code', 'INVITE_NOT_FOUND');
       } finally {
         process.env.NODE_ENV = originalEnv;
       }
@@ -197,8 +192,10 @@ describe('RetentIQ API Routes & Middleware Tests', () => {
 
     it('should not leak stack trace in production mode', async () => {
       const originalEnv = process.env.NODE_ENV;
+      const originalSecret = process.env.CRON_SECRET;
       process.env.NODE_ENV = 'production';
-      const cronSecret = process.env.CRON_SECRET || '';
+      const cronSecret = originalSecret || 'test-cron-secret';
+      process.env.CRON_SECRET = cronSecret;
       try {
         const response = await request(app)
           .get('/cron/test-error')
@@ -207,6 +204,11 @@ describe('RetentIQ API Routes & Middleware Tests', () => {
         expect(response.body).not.toHaveProperty('stack');
       } finally {
         process.env.NODE_ENV = originalEnv;
+        if (originalSecret === undefined) {
+          delete process.env.CRON_SECRET;
+        } else {
+          process.env.CRON_SECRET = originalSecret;
+        }
       }
     });
 
