@@ -208,8 +208,9 @@ export async function seedGuestWorkspace(
   // 2. Ensure user profile in public.users is attached to this org
   await adminSupabase.from('users').upsert({
     id: guestUserId,
-    email: 'guest.recruiter@retentiq.io',
+    email: process.env.GUEST_DEMO_EMAIL?.trim() || 'guest.recruiter@retentiq.io',
     name: 'Recruiter Guest',
+    // Keep owner inside the demo org for working write actions (resolve alert, dispatch playbook); RBAC (audit C3) will govern demo write access.
     role: 'owner',
     org_id: orgId,
     onboarding_complete: true,

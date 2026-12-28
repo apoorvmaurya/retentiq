@@ -154,10 +154,16 @@ Anyone can immediately test drive the complete RetentIQ platform without creatin
 
 ### What Happens Behind the Scenes:
 
-1. **Instant Session Provisioning:** Creates or resets a temporary demo account (`guest.recruiter@retentiq.io`) backed by Supabase Auth.
-2. **Automated Data Seeding:** Injects 50 synthetic enterprise customer accounts into an isolated workspace (`seedGuestWorkspace.ts`).
+1. **Server-Side Session Provisioning:** `POST /api/auth/guest` resolves or creates the demo account (`GUEST_DEMO_EMAIL`, default `guest.recruiter@retentiq.io`), syncs its password from server env, and signs in server-side via SSR auth cookies. No guest password ever ships in client bundles or API responses.
+2. **Automated Non-Destructive Seeding:** Injects 50 synthetic enterprise customer accounts into an isolated workspace (`seedGuestWorkspace.ts`) only when the workspace is missing or under-populated. Clicking Retry never deletes data.
 3. **Multi-Tier Risk Distribution:** Accounts are distributed across `Low Risk` (80–100 health score), `Medium Risk` (50–79), `High Risk` (25–49), and `Critical Risk` (<25) tiers.
 4. **Interactive CSM Diagnostics:** Open any customer account to view live TreeSHAP attribution charts, calculate real-time ML risk scores, and trigger on-demand AI retention playbook generation (via Groq).
+
+> **Configuration & Operator Reset:** `GUEST_DEMO_PASSWORD` (required, no default) and `GUEST_RESET_SECRET` live in Vercel server environment variables only (never prefix with `NEXT_PUBLIC_`). To manually wipe and re-seed the shared demo workspace:
+>
+> ```bash
+> curl -X POST -H "x-reset-secret: $GUEST_RESET_SECRET" https://retentiq-chi.vercel.app/api/auth/guest/reset
+> ```
 
 ---
 

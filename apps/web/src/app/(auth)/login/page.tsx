@@ -5,15 +5,11 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { FloatingInput } from '@/components/FloatingInput';
 import { createClient } from '@/lib/supabase/client';
 import { Chrome } from '@/components/icons/Chrome';
-import { Brain, AlertCircle, Sparkles, Zap, ArrowRight, RefreshCw, KeyRound } from 'lucide-react';
+import { Brain, AlertCircle, Sparkles, Zap, ArrowRight, RefreshCw } from 'lucide-react';
 import Link from 'next/link';
 import { useToast } from '@/components/Toast';
 import { fetchFromApi } from '@/lib/api';
-
-const GUEST_CREDENTIALS = {
-  email: 'guest.recruiter@retentiq.io',
-  password: 'RetentIQ2026!GuestDemo',
-};
+import { startGuestSession } from '@/lib/guestDemo';
 
 export default function LoginPage() {
   return (
@@ -46,13 +42,6 @@ function LoginFormSkeleton() {
       </div>
     </div>
   );
-}
-
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number, errorMsg: string): Promise<T> {
-  return Promise.race([
-    promise,
-    new Promise<T>((_, reject) => setTimeout(() => reject(new Error(errorMsg)), timeoutMs)),
-  ]);
 }
 
 function LoginForm() {
@@ -101,118 +90,26 @@ function LoginForm() {
   };
 
   /**
-   * Robust Guest initialization with 20s per-request timeout and backoff retries.
+   * Starts a non-destructive server-side guest demo session with retries and 20s timeout.
    */
-  const handleGuestLogin = async (forceReset = false) => {
+  const handleGuestLogin = async () => {
     setGuestLoading(true);
     setGuestError(null);
     setErrorMsg('');
     scheduleStatusMessages();
 
-    const MAX_ATTEMPTS = 3;
-    const REQUEST_TIMEOUT_MS = 20000;
-
-    let lastError: Error | null = null;
-    let successData: any = null;
-
-    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
-
-      try {
-        if (attempt > 1) {
-          setGuestStatusText(
-            `Database is waking up... retrying connection (${attempt}/${MAX_ATTEMPTS})...`,
-          );
-        }
-
-        const res = await fetch(`/api/auth/guest${forceReset ? '?reset=true' : ''}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          signal: controller.signal,
-        });
-
-        clearTimeout(timeoutId);
-
-        const data = await res.json().catch(() => ({}));
-
-        if (!res.ok || !data.success) {
-          throw new Error(
-            data.error || `Server returned ${res.status}: ${res.statusText || 'Unknown error'}`,
-          );
-        }
-
-        successData = data;
-        break; // Successfully initialized
-      } catch (err: any) {
-        clearTimeout(timeoutId);
-        lastError =
-          err.name === 'AbortError'
-            ? new Error('Request timed out while server was waking up (20s limit).')
-            : err;
-
-        console.warn(`[GuestLogin] Attempt ${attempt} failed:`, lastError?.message);
-
-        // Wait with backoff before next retry (except after final attempt)
-        if (attempt < MAX_ATTEMPTS) {
-          const delay = attempt * 2000;
-          await new Promise((resolve) => setTimeout(resolve, delay));
-        }
-      }
-    }
-
+    const result = await startGuestSession((status) => setGuestStatusText(status));
     clearStatusTimers();
 
-    if (!successData) {
+    if (!result.success) {
       setGuestLoading(false);
-      setGuestError(
-        lastError?.message ||
-          'Unable to initialize guest session. The cloud database may be paused or waking up.',
-      );
+      setGuestError(result.error);
       return;
     }
 
-    // 2. Sign in directly with confirmed credentials
-    setGuestStatusText('Authenticating session...');
-    try {
-      const supabase = createClient();
-      const { error: signInErr } = await withTimeout(
-        supabase.auth.signInWithPassword({
-          email: successData.email || GUEST_CREDENTIALS.email,
-          password: successData.password || GUEST_CREDENTIALS.password,
-        }),
-        15000,
-        'Authentication timed out after 15s contacting Supabase Auth.',
-      );
-
-      if (signInErr) {
-        throw signInErr;
-      }
-
-      // Ensure session is written to client cookies before navigating
-      await withTimeout(
-        supabase.auth.getSession(),
-        10000,
-        'Session verification timed out after 10s.',
-      );
-
-      toast.success('Loaded live sample retention workspace (50 accounts)!');
-      router.refresh();
-      window.location.href = '/dashboard';
-    } catch (authErr: any) {
-      console.error('[GuestLogin] Auth sign-in failed:', authErr);
-      setGuestLoading(false);
-      setGuestError(
-        `Workspace initialized, but sign-in failed: ${authErr.message}. You can try signing in directly with the sample credentials below.`,
-      );
-    }
-  };
-
-  const handleFillGuestCredentials = () => {
-    setEmail(GUEST_CREDENTIALS.email);
-    setPassword(GUEST_CREDENTIALS.password);
-    setGuestError(null);
-    toast.info('Sample credentials filled! Click "Sign in" below.');
+    toast.success('Loaded live sample retention workspace (50 accounts)!');
+    router.refresh();
+    window.location.href = '/dashboard';
   };
 
   useEffect(() => {
@@ -336,19 +233,11 @@ function LoginForm() {
               <div className="flex flex-wrap gap-2 pt-1">
                 <button
                   type="button"
-                  onClick={() => handleGuestLogin(true)}
+                  onClick={handleGuestLogin}
                   className="px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 border border-rose-500/40 text-xs font-semibold text-rose-100 flex items-center gap-1.5 transition-colors cursor-pointer"
                 >
                   <RefreshCw className="w-3 h-3" />
                   Retry Live Sandbox
-                </button>
-                <button
-                  type="button"
-                  onClick={handleFillGuestCredentials}
-                  className="px-3 py-1.5 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-xs font-medium text-slate-300 flex items-center gap-1.5 transition-colors cursor-pointer"
-                >
-                  <KeyRound className="w-3 h-3" />
-                  Use Guest Credentials
                 </button>
               </div>
             </div>
@@ -356,7 +245,7 @@ function LoginForm() {
 
           <button
             type="button"
-            onClick={() => handleGuestLogin(false)}
+            onClick={handleGuestLogin}
             disabled={loading || guestLoading}
             className="w-full py-2.5 px-4 rounded-xl bg-linear-to-r from-[#00D4FF] to-indigo-500 hover:from-[#00D4FF]/90 hover:to-indigo-500/90 text-[#0A0F1E] font-extrabold text-xs tracking-wider uppercase transition-all shadow-[0_2px_15px_rgba(0,212,255,0.25)] flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >

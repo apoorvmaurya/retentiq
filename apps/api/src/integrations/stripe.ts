@@ -9,7 +9,7 @@ const handleWebhook = async (req: Request, res: Response): Promise<void> => {
   const sig = req.headers['stripe-signature'] as string;
   const orgId = req.params.orgId;
 
-  let stripeSecretKey = process.env.STRIPE_SECRET_KEY || 'mock_secret_key';
+  let stripeSecretKey = process.env.STRIPE_SECRET_KEY || '';
   let webhookSecret = process.env.STRIPE_WEBHOOK_SECRET || '';
 
   if (orgId) {
