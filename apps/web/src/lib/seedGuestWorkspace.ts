@@ -267,29 +267,32 @@ export async function seedGuestWorkspace(
   );
 
   // 6. Seed Integrations
-  await adminSupabase.from('integrations').upsert([
-    {
-      org_id: orgId,
-      provider: 'stripe',
-      status: 'active',
-      config: { webhook_configured: true, auto_rescore: true },
-      last_synced_at: new Date(Date.now() - 1000 * 60 * 30).toISOString(),
-    },
-    {
-      org_id: orgId,
-      provider: 'slack',
-      status: 'active',
-      config: { channel: '#retention-alerts', workspace: 'Acme HQ' },
-      last_synced_at: new Date(Date.now() - 1000 * 60 * 15).toISOString(),
-    },
-    {
-      org_id: orgId,
-      provider: 'intercom',
-      status: 'active',
-      config: { sync_conversations: true },
-      last_synced_at: new Date(Date.now() - 1000 * 60 * 60).toISOString(),
-    },
-  ]);
+  await adminSupabase.from('integrations').upsert(
+    [
+      {
+        org_id: orgId,
+        provider: 'stripe',
+        status: 'active',
+        config: { webhook_configured: true, auto_rescore: true },
+        last_synced_at: new Date(Date.now() - 1000 * 60 * 30).toISOString(),
+      },
+      {
+        org_id: orgId,
+        provider: 'slack',
+        status: 'active',
+        config: { channel: '#retention-alerts', workspace: 'Acme HQ' },
+        last_synced_at: new Date(Date.now() - 1000 * 60 * 15).toISOString(),
+      },
+      {
+        org_id: orgId,
+        provider: 'intercom',
+        status: 'active',
+        config: { sync_conversations: true },
+        last_synced_at: new Date(Date.now() - 1000 * 60 * 60).toISOString(),
+      },
+    ],
+    { onConflict: 'org_id,provider' },
+  );
 
   // 7. Seed 50 Customers
   const customerRows: any[] = [];

@@ -16,7 +16,9 @@ const playbookStepSchema = z.object({
 
 const createPlaybookSchema = z.object({
   name: z.string().min(1, 'Name is required').max(255),
-  triggerType: z.enum(['health_drop', 'manual']).default('manual'),
+  triggerType: z
+    .enum(['health_drop', 'manual', 'health_score_below', 'event_trigger'])
+    .default('manual'),
   triggerThreshold: z.number().int().min(0).max(100).default(40),
   steps: z.array(playbookStepSchema).default([]),
   isActive: z.boolean().default(true),
@@ -24,7 +26,7 @@ const createPlaybookSchema = z.object({
 
 const updatePlaybookSchema = z.object({
   name: z.string().min(1).max(255).optional(),
-  triggerType: z.enum(['health_drop', 'manual']).optional(),
+  triggerType: z.enum(['health_drop', 'manual', 'health_score_below', 'event_trigger']).optional(),
   triggerThreshold: z.number().int().min(0).max(100).optional(),
   steps: z.array(playbookStepSchema).optional(),
   isActive: z.boolean().optional(),
