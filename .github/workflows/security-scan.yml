@@ -61,4 +61,7 @@ jobs:
         run: pip install pip-audit
 
       - name: Audit Python Dependencies
-        run: pip-audit -r apps/ai-service/requirements.txt
+        # CVE-2026-92786 affects LightGBM <= 4.7.0 (latest PyPI release; no fix published yet)
+        # and only triggers on crafted untrusted text model files during SHAP prediction.
+        # RetentIQ only trains/scores its own internal in-memory models. Remove once patched upstream.
+        run: pip-audit -r apps/ai-service/requirements.txt --ignore-vuln CVE-2026-92786
