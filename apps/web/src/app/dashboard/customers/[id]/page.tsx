@@ -55,37 +55,16 @@ export default function CustomerDetailPage() {
       setProfile(detail.profile);
       setEvents(detail.events || []);
 
-      // Format health score history
-      let history = detail.healthHistory || [];
-      history = [...history].sort(
+      const dbNotes = typeof detail.profile?.notes === 'string' ? detail.profile.notes : '';
+      setNotesText(dbNotes);
+      setInitialNotes(dbNotes);
+
+      // Format health score history honestly (no fabricated backfill points)
+      const history = [...(detail.healthHistory || [])].sort(
         (a, b) =>
           new Date(a.scoredAt || a.scored_at).getTime() -
           new Date(b.scoredAt || b.scored_at).getTime(),
       );
-
-      // Pad history if only one record exists to make the timeline look detailed
-      if (history.length === 1) {
-        const single = history[0];
-        const scoredDate = new Date(single.scoredAt || single.scored_at);
-        const t1 = new Date(scoredDate);
-        t1.setDate(t1.getDate() - 45);
-        const t2 = new Date(scoredDate);
-        t2.setDate(t2.getDate() - 30);
-
-        history = [
-          {
-            score: Math.min(100, Math.max(0, single.score + 5)),
-            scoredAt: t1.toISOString(),
-            riskTier: single.riskTier || single.risk_tier,
-          },
-          {
-            score: Math.min(100, Math.max(0, single.score - 5)),
-            scoredAt: t2.toISOString(),
-            riskTier: single.riskTier || single.risk_tier,
-          },
-          single,
-        ];
-      }
       setHealthHistory(history);
     } catch (err) {
       console.error('Error fetching customer details:', err);
@@ -125,15 +104,6 @@ export default function CustomerDetailPage() {
     if (id) {
       loadCustomerDetails();
       loadAIExplanation();
-
-      let savedNotes = '';
-      try {
-        savedNotes = localStorage.getItem(`notes-${id}`) || '';
-      } catch {
-        savedNotes = '';
-      }
-      setNotesText(savedNotes);
-      setInitialNotes(savedNotes);
     }
   }, [id]);
 

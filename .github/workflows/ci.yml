@@ -24,7 +24,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Install pnpm
         run: npm install -g pnpm@10.20.0
@@ -48,7 +48,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Install pnpm
         run: npm install -g pnpm@10.20.0
@@ -91,7 +91,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Install pnpm
         run: npm install -g pnpm@10.20.0
@@ -120,7 +120,7 @@ jobs:
 
       - name: Install Dependencies
         run: |
-          pip install -r apps/ai-service/requirements.txt
+          pip install -r apps/ai-service/requirements-dev.txt
 
       - name: Run Ruff Linter & Format Check
         run: |
@@ -140,7 +140,7 @@ jobs:
       - name: Install Node.js
         uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 24
 
       - name: Install pnpm
         run: npm install -g pnpm@10.20.0

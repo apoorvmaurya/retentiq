@@ -10,24 +10,41 @@ export default function ContactPage() {
   const [email, setEmail] = useState('');
   const [message, setMessage] = useState('');
   const [submitted, setSubmitted] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email.trim() || !message.trim()) return;
 
-    // Simulate contact request saving to localStorage (similar to chatbot tool)
-    const currentRequests = JSON.parse(localStorage.getItem('retentiq-demo-requests') || '[]');
-    currentRequests.push({
-      email,
-      message,
-      date: new Date().toISOString(),
-      source: 'contact-page',
-    });
-    localStorage.setItem('retentiq-demo-requests', JSON.stringify(currentRequests));
-
-    setSubmitted(true);
-    setEmail('');
-    setMessage('');
+    setSubmitting(true);
+    setErrorMsg('');
+    try {
+      const res = await fetch('/api/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          email: email.trim(),
+          message: message.trim(),
+          source: 'contact-page',
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setErrorMsg(
+          data.error ||
+            'Unable to send your message right now. Please email support@retentiq.io directly.',
+        );
+        return;
+      }
+      setSubmitted(true);
+      setEmail('');
+      setMessage('');
+    } catch {
+      setErrorMsg('Network error sending your message. Please try again.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -171,11 +188,17 @@ export default function ContactPage() {
                       className="w-full bg-white/[0.02] border border-white/[0.08] focus:border-cyan-500/40 rounded-xl px-4 py-3 text-xs text-white placeholder-slate-600 focus:outline-none transition-all resize-none"
                     />
                   </div>
+                  {errorMsg && (
+                    <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs">
+                      {errorMsg}
+                    </div>
+                  )}
                   <button
                     type="submit"
-                    className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-[#00D4FF] hover:opacity-95 text-[#0A0F1E] font-bold text-[11px] uppercase tracking-wider transition-all shadow-[0_4px_15px_rgba(0,212,255,0.2)] flex items-center justify-center gap-1.5 cursor-pointer"
+                    disabled={submitting}
+                    className="w-full py-3 rounded-xl bg-gradient-to-r from-cyan-400 to-[#00D4FF] hover:opacity-95 text-[#0A0F1E] font-bold text-[11px] uppercase tracking-wider transition-all shadow-[0_4px_15px_rgba(0,212,255,0.2)] flex items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50"
                   >
-                    <span>Submit Inquiry</span>
+                    <span>{submitting ? 'Sending...' : 'Submit Inquiry'}</span>
                     <Send className="w-3.5 h-3.5" />
                   </button>
                 </form>

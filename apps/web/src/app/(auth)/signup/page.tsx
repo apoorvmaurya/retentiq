@@ -62,6 +62,7 @@ function SignupForm() {
   const [guestStatusText, setGuestStatusText] = useState('Initializing live workspace...');
   const [guestError, setGuestError] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
+  const [confirmationSent, setConfirmationSent] = useState(false);
 
   const statusTimerRef = useRef<NodeJS.Timeout[]>([]);
 
@@ -121,10 +122,15 @@ function SignupForm() {
     setErrorMsg('');
 
     const supabase = createClient();
+    const emailRedirectTo = token
+      ? `${window.location.origin}/auth/callback?next=/dashboard&token=${encodeURIComponent(token)}`
+      : `${window.location.origin}/auth/callback?next=/onboarding?step=1`;
+
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
       options: {
+        emailRedirectTo,
         data: {
           full_name: fullName,
         },
@@ -135,6 +141,7 @@ function SignupForm() {
       setErrorMsg(error.message);
       setLoading(false);
     } else if (!data.session) {
+      setConfirmationSent(true);
       toast.success(
         token
           ? 'Check your email to confirm your account, then sign in to accept your invitation.'
@@ -343,6 +350,13 @@ function SignupForm() {
           </label>
         </div>
 
+        {confirmationSent && (
+          <div className="p-3.5 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-300 text-xs">
+            Account created. Please check your email inbox and click the confirmation link to
+            activate your workspace{token ? ' and accept your invitation' : ''}.
+          </div>
+        )}
+
         <button
           type="submit"
           disabled={loading || guestLoading}
@@ -375,7 +389,7 @@ function SignupForm() {
       <div className="text-center text-xs text-[#8B95AB] mt-6">
         Already have an account?{' '}
         <Link
-          href={token ? `/login?token=${token}` : '/login'}
+          href={token ? `/login?token=${encodeURIComponent(token)}` : '/login'}
           className="text-[#00D4FF] hover:underline font-semibold"
         >
           Sign in

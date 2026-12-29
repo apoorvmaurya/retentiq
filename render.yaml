@@ -1,0 +1,73 @@
+# Render Blueprint for RetentIQ backend services (Singapore region)
+# Docs: https://render.com/docs/blueprint-spec
+services:
+  - type: web
+    name: retentiq-express-api
+    runtime: docker
+    region: singapore
+    dockerfilePath: ./apps/api/Dockerfile
+    dockerContext: .
+    healthCheckPath: /ready
+    buildFilter:
+      paths:
+        - apps/api/**
+        - packages/db/**
+        - packages/shared/**
+        - package.json
+        - pnpm-lock.yaml
+        - pnpm-workspace.yaml
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: API_PORT
+        value: '4000'
+      - key: DATABASE_URL
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_SERVICE_ROLE_KEY
+        sync: false
+      - key: ENCRYPTION_KEY
+        sync: false
+      - key: AI_SERVICE_URL
+        sync: false
+      - key: AI_INTERNAL_KEY
+        sync: false
+      - key: CRON_SECRET
+        sync: false
+      - key: NEXT_PUBLIC_APP_URL
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false
+
+  - type: web
+    name: retentiq-ai-service
+    runtime: docker
+    region: singapore
+    dockerfilePath: ./apps/ai-service/Dockerfile
+    dockerContext: ./apps/ai-service
+    healthCheckPath: /ready
+    buildFilter:
+      paths:
+        - apps/ai-service/**
+    envVars:
+      - key: ENABLE_DOCS
+        value: 'false'
+      - key: ALLOWED_ORIGINS
+        value: ''
+      - key: DATABASE_URL
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: AI_INTERNAL_KEY
+        sync: false
+      - key: LOG_LEVEL
+        value: INFO

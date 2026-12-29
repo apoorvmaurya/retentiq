@@ -63,6 +63,10 @@ export async function GET(request: Request) {
           }
         }
 
+        if (next.startsWith('/reset-password')) {
+          return NextResponse.redirect(`${origin}${next}`);
+        }
+
         // Check if onboarding is complete
         const { data: profile } = await supabase
           .from('users')

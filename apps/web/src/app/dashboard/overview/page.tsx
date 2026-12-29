@@ -9,7 +9,6 @@ import {
   AlertTriangle,
   DollarSign,
   TrendingUp,
-  TrendingDown,
   ChevronRight,
   CheckCircle,
   RefreshCw,
@@ -206,20 +205,6 @@ export default function OverviewPage() {
 
   if (!mounted) return null;
 
-  // Sparkline data generators based on current metrics
-  const getSparklineData = (val: number, isCurrency = false) => {
-    const factor = isCurrency ? 500 : 2;
-    return [
-      { pv: Math.max(0, val - factor * 3) },
-      { pv: Math.max(0, val - factor) },
-      { pv: Math.max(0, val + factor * 2) },
-      { pv: Math.max(0, val - factor * 2) },
-      { pv: Math.max(0, val + factor) },
-      { pv: Math.max(0, val - factor) },
-      { pv: val },
-    ];
-  };
-
   const scoreColorClass = (score: number) => {
     if (score >= 80) return 'text-emerald-500';
     if (score >= 50) return 'text-amber-500';
@@ -294,7 +279,7 @@ export default function OverviewPage() {
       {/* Grid of 4 KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
         {/* KPI 1: Total Customers */}
-        <div className="glass-panel glass-card-hover rounded-xl p-5 flex flex-col justify-between h-36">
+        <div className="glass-panel glass-card-hover rounded-xl p-5 flex flex-col justify-between h-32">
           <div className="flex items-start justify-between">
             <div>
               <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">
@@ -308,36 +293,15 @@ export default function OverviewPage() {
               <Users className="w-5 h-5" />
             </div>
           </div>
-          <div className="flex items-end justify-between mt-2">
-            <span className="flex items-center gap-1 text-[10px] text-emerald-400 font-extrabold">
-              <TrendingUp className="w-3.5 h-3.5" />
-              +4.2% <span className="text-slate-500 font-normal">vs last week</span>
-            </span>
-            <div className="w-24 h-10">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={getSparklineData(metrics.total_customers)}>
-                  <defs>
-                    <linearGradient id="colorCustomers" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#6366F1" stopOpacity={0.25} />
-                      <stop offset="95%" stopColor="#6366F1" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <Area
-                    type="monotone"
-                    dataKey="pv"
-                    stroke="#6366F1"
-                    strokeWidth={1.5}
-                    fillOpacity={1}
-                    fill="url(#colorCustomers)"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
+          <span className="text-[10px] text-slate-400 font-semibold">
+            {selectedPlanFilter === 'all'
+              ? 'Active accounts in workspace'
+              : `Filtered: ${selectedPlanFilter} plan`}
+          </span>
         </div>
 
         {/* KPI 2: Avg Health Score */}
-        <div className="glass-panel glass-card-hover rounded-xl p-5 flex flex-col justify-between h-36">
+        <div className="glass-panel glass-card-hover rounded-xl p-5 flex flex-col justify-between h-32">
           <div className="flex items-start justify-between">
             <div>
               <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">
@@ -354,36 +318,13 @@ export default function OverviewPage() {
               <Activity className="w-5 h-5" />
             </div>
           </div>
-          <div className="flex items-end justify-between mt-2">
-            <span className="flex items-center gap-1 text-[10px] text-emerald-400 font-extrabold">
-              <TrendingUp className="w-3.5 h-3.5" />
-              +1.5% <span className="text-slate-500 font-normal">vs last week</span>
-            </span>
-            <div className="w-24 h-10">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={getSparklineData(metrics.avg_health_score)}>
-                  <defs>
-                    <linearGradient id="colorHealth" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#10B981" stopOpacity={0.25} />
-                      <stop offset="95%" stopColor="#10B981" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <Area
-                    type="monotone"
-                    dataKey="pv"
-                    stroke="#10B981"
-                    strokeWidth={1.5}
-                    fillOpacity={1}
-                    fill="url(#colorHealth)"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
+          <span className="text-[10px] text-slate-400 font-semibold">
+            Latest scored account average
+          </span>
         </div>
 
         {/* KPI 3: At-Risk Count */}
-        <div className="glass-panel glass-card-hover rounded-xl p-5 flex flex-col justify-between h-36">
+        <div className="glass-panel glass-card-hover rounded-xl p-5 flex flex-col justify-between h-32">
           <div className="flex items-start justify-between">
             <div>
               <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">
@@ -397,36 +338,13 @@ export default function OverviewPage() {
               <AlertTriangle className="w-5 h-5" />
             </div>
           </div>
-          <div className="flex items-end justify-between mt-2">
-            <span className="flex items-center gap-1 text-[10px] text-emerald-400 font-extrabold">
-              <TrendingDown className="w-3.5 h-3.5" />
-              -12.0% <span className="text-slate-500 font-normal">vs last week</span>
-            </span>
-            <div className="w-24 h-10">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={getSparklineData(metrics.at_risk_count)}>
-                  <defs>
-                    <linearGradient id="colorRisk" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#F59E0B" stopOpacity={0.25} />
-                      <stop offset="95%" stopColor="#F59E0B" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <Area
-                    type="monotone"
-                    dataKey="pv"
-                    stroke="#F59E0B"
-                    strokeWidth={1.5}
-                    fillOpacity={1}
-                    fill="url(#colorRisk)"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
+          <span className="text-[10px] text-slate-400 font-semibold">
+            Accounts scored below {RISK_TIERS.atRiskMaxExclusive}
+          </span>
         </div>
 
         {/* KPI 4: Revenue at Risk */}
-        <div className="glass-panel glass-card-hover rounded-xl p-5 flex flex-col justify-between h-36">
+        <div className="glass-panel glass-card-hover rounded-xl p-5 flex flex-col justify-between h-32">
           <div className="flex items-start justify-between">
             <div>
               <span className="text-xs font-bold text-slate-400 uppercase tracking-wider">
@@ -440,32 +358,9 @@ export default function OverviewPage() {
               <DollarSign className="w-5 h-5" />
             </div>
           </div>
-          <div className="flex items-end justify-between mt-2">
-            <span className="flex items-center gap-1 text-[10px] text-[#EF4444] font-extrabold">
-              <TrendingUp className="w-3.5 h-3.5" />
-              +8.5% <span className="text-slate-500 font-normal">vs last week</span>
-            </span>
-            <div className="w-24 h-10">
-              <ResponsiveContainer width="100%" height="100%">
-                <AreaChart data={getSparklineData(metrics.revenue_at_risk, true)}>
-                  <defs>
-                    <linearGradient id="colorRev" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="5%" stopColor="#EF4444" stopOpacity={0.25} />
-                      <stop offset="95%" stopColor="#EF4444" stopOpacity={0} />
-                    </linearGradient>
-                  </defs>
-                  <Area
-                    type="monotone"
-                    dataKey="pv"
-                    stroke="#EF4444"
-                    strokeWidth={1.5}
-                    fillOpacity={1}
-                    fill="url(#colorRev)"
-                  />
-                </AreaChart>
-              </ResponsiveContainer>
-            </div>
-          </div>
+          <span className="text-[10px] text-slate-400 font-semibold">
+            MRR across accounts scored below {RISK_TIERS.atRiskMaxExclusive}
+          </span>
         </div>
       </div>
 

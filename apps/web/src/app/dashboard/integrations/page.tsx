@@ -17,6 +17,7 @@ export default function IntegrationsPage() {
   const [loading, setLoading] = useState(true);
   const [dbIntegrations, setDbIntegrations] = useState<IntegrationConfig[]>([]);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [orgId, setOrgId] = useState<string>('');
 
   // Guide and Config state
   const [selectedGuideProvider, setSelectedGuideProvider] = useState<string | null>(null);
@@ -39,7 +40,8 @@ export default function IntegrationsPage() {
     if (!baseUrl.endsWith('/api')) {
       baseUrl = `${baseUrl}/api`;
     }
-    return `${baseUrl}/integrations/${providerId}/webhook`;
+    const baseWebhook = `${baseUrl}/integrations/${providerId}/webhook`;
+    return orgId ? `${baseWebhook}/${orgId}` : baseWebhook;
   };
 
   const handleCopy = async (text: string, id: string) => {
@@ -56,8 +58,14 @@ export default function IntegrationsPage() {
   const loadIntegrations = async () => {
     setLoading(true);
     try {
-      const data = await fetchFromApi('/integrations');
+      const [data, profile] = await Promise.all([
+        fetchFromApi('/integrations'),
+        fetchFromApi('/users/profile').catch(() => null),
+      ]);
       setDbIntegrations(data || []);
+      if (profile?.org_id) {
+        setOrgId(String(profile.org_id));
+      }
     } catch (err) {
       console.error('Error fetching integrations:', err);
       toast.error('Failed to load integrations status.');
@@ -98,15 +106,25 @@ export default function IntegrationsPage() {
     setActionLoading(providerId);
     try {
       const nextStatus = isCurrentlyActive ? 'inactive' : 'active';
+      const hasConfigEntries = Object.values(configForm).some(
+        (v) => typeof v === 'string' && v.trim().length > 0,
+      );
+      const bodyPayload: Record<string, unknown> = {
+        provider: providerId,
+        status: nextStatus,
+      };
+      if (nextStatus === 'active' && hasConfigEntries) {
+        bodyPayload.config = configForm;
+      }
 
       await fetchFromApi('/integrations', {
         method: 'POST',
-        body: JSON.stringify({
-          provider: providerId,
-          status: nextStatus,
-        }),
+        body: JSON.stringify(bodyPayload),
       });
 
+      if (nextStatus === 'active' && hasConfigEntries) {
+        setConfigForm({});
+      }
       await loadIntegrations();
       toast.success(`${providerId} integration status updated to ${nextStatus}!`);
     } catch (err) {

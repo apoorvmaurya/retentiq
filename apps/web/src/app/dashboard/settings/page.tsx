@@ -24,6 +24,18 @@ export default function SettingsPage() {
   // Confirm remove member modal states
   const [isConfirmOpen, setIsConfirmOpen] = useState(false);
   const [memberToRemove, setMemberToRemove] = useState<string | null>(null);
+  const [isDeleteWorkspaceOpen, setIsDeleteWorkspaceOpen] = useState(false);
+
+  const handleDeleteWorkspace = async () => {
+    setIsDeleteWorkspaceOpen(false);
+    try {
+      await fetchFromApi('/users/workspace', { method: 'DELETE' });
+      toast.success('Workspace deleted. Signing you out...');
+      window.location.href = '/login';
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to delete workspace.');
+    }
+  };
 
   // Profile state
   const [email, setEmail] = useState<string>('Loading...');
@@ -417,6 +429,28 @@ export default function SettingsPage() {
         </div>
       )}
 
+      {/* Danger Zone (Owners only, hidden for shared demo workspace) */}
+      {role === 'owner' && orgName && (
+        <div className="glass-panel rounded-xl p-6 border border-rose-500/20 bg-rose-950/10 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div>
+            <h4 className="text-sm font-bold text-rose-400 uppercase tracking-wider">
+              Danger Zone
+            </h4>
+            <p className="text-xs text-slate-400 mt-1">
+              Permanently delete this workspace and all associated customers, scores, alerts, and
+              playbooks. This cannot be undone.
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsDeleteWorkspaceOpen(true)}
+            className="px-4 py-2 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 border border-rose-500/30 text-rose-300 text-xs font-bold uppercase tracking-wider shrink-0 cursor-pointer"
+          >
+            Delete Workspace
+          </button>
+        </div>
+      )}
+
       {/* Confirm Remove Member Modal */}
       <ConfirmModal
         isOpen={isConfirmOpen}
@@ -429,6 +463,18 @@ export default function SettingsPage() {
           setIsConfirmOpen(false);
           setMemberToRemove(null);
         }}
+        isDanger={true}
+      />
+
+      {/* Confirm Delete Workspace Modal */}
+      <ConfirmModal
+        isOpen={isDeleteWorkspaceOpen}
+        title="Delete Workspace Permanently"
+        description="This will permanently delete your workspace, customers, health scores, alerts, tasks, and playbooks. Are you absolutely sure?"
+        confirmLabel="Delete Workspace"
+        cancelLabel="Cancel"
+        onConfirm={handleDeleteWorkspace}
+        onCancel={() => setIsDeleteWorkspaceOpen(false)}
         isDanger={true}
       />
     </div>

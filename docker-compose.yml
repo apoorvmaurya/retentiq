@@ -1,6 +1,5 @@
 services:
   ai-service:
-    env_file: .env.local
     build:
       context: ./apps/ai-service
       dockerfile: Dockerfile
@@ -8,6 +7,14 @@ services:
       - '8000:8000'
     environment:
       - PORT=8000
+      - DATABASE_URL=${DATABASE_URL}
+      - GROQ_API_KEY=${GROQ_API_KEY}
+      - GROQ_MODEL=${GROQ_MODEL:-openai/gpt-oss-20b}
+      - GROQ_PLAYBOOK_MODEL=${GROQ_PLAYBOOK_MODEL:-openai/gpt-oss-120b}
+      - AI_INTERNAL_KEY=${AI_INTERNAL_KEY}
+      - ENABLE_DOCS=${ENABLE_DOCS:-false}
+      - ALLOWED_ORIGINS=${ALLOWED_ORIGINS:-}
+      - LOG_LEVEL=${LOG_LEVEL:-INFO}
     extra_hosts:
       - 'host.docker.internal:host-gateway'
     healthcheck:
@@ -24,7 +31,6 @@ services:
       start_period: 5s
 
   api:
-    env_file: .env.local
     build:
       context: .
       dockerfile: apps/api/Dockerfile
@@ -32,8 +38,21 @@ services:
       - '4000:4000'
     environment:
       - API_PORT=4000
-      - NEXT_PUBLIC_APP_URL=http://localhost:3000
+      - NODE_ENV=${NODE_ENV:-development}
+      - NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
       - AI_SERVICE_URL=http://ai-service:8000
+      - AI_INTERNAL_KEY=${AI_INTERNAL_KEY}
+      - DATABASE_URL=${DATABASE_URL}
+      - SUPABASE_URL=${SUPABASE_URL}
+      - SUPABASE_ANON_KEY=${SUPABASE_ANON_KEY}
+      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
+      - ENCRYPTION_KEY=${ENCRYPTION_KEY}
+      - CRON_SECRET=${CRON_SECRET}
+      - SMTP_HOST=${SMTP_HOST:-}
+      - SMTP_PORT=${SMTP_PORT:-2525}
+      - SMTP_USER=${SMTP_USER:-}
+      - SMTP_PASS=${SMTP_PASS:-}
+      - SMTP_FROM=${SMTP_FROM:-noreply@retentiq.io}
     extra_hosts:
       - 'host.docker.internal:host-gateway'
     depends_on:
@@ -53,7 +72,6 @@ services:
       start_period: 5s
 
   web:
-    env_file: .env.local
     build:
       context: .
       dockerfile: apps/web/Dockerfile
@@ -66,6 +84,15 @@ services:
     environment:
       - PORT=3000
       - HOSTNAME=0.0.0.0
+      - NEXT_PUBLIC_APP_URL=${NEXT_PUBLIC_APP_URL:-http://localhost:3000}
+      - NEXT_PUBLIC_API_URL=${NEXT_PUBLIC_API_URL:-http://localhost:4000/api}
+      - NEXT_PUBLIC_SUPABASE_URL=${NEXT_PUBLIC_SUPABASE_URL}
+      - NEXT_PUBLIC_SUPABASE_ANON_KEY=${NEXT_PUBLIC_SUPABASE_ANON_KEY}
+      - SUPABASE_SERVICE_ROLE_KEY=${SUPABASE_SERVICE_ROLE_KEY}
+      - GROQ_API_KEY=${GROQ_API_KEY}
+      - GUEST_DEMO_EMAIL=${GUEST_DEMO_EMAIL:-guest.recruiter@retentiq.io}
+      - GUEST_DEMO_PASSWORD=${GUEST_DEMO_PASSWORD}
+      - GUEST_RESET_SECRET=${GUEST_RESET_SECRET}
     depends_on:
       api:
         condition: service_healthy
@@ -75,7 +102,7 @@ services:
           'CMD',
           'node',
           '-e',
-          "fetch('http://localhost:3000').then(r => r.status === 200 ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))",
+          "fetch('http://localhost:3000/api/health').then(r => r.status === 200 ? process.exit(0) : process.exit(1)).catch(() => process.exit(1))",
         ]
       interval: 30s
       timeout: 5s
