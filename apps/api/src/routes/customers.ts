@@ -73,7 +73,8 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
       conditionParts.push(eq(schema.customers.planTier, planTier));
     }
     if (search) {
-      const pattern = `%${search}%`;
+      const escapedSearch = search.replace(/[\\%_]/g, '\\$&');
+      const pattern = `%${escapedSearch}%`;
       const searchCond = or(
         ilike(schema.customers.name, pattern),
         ilike(schema.customers.email, pattern),
@@ -356,13 +357,23 @@ async function proxyCustomerAiRequest(
 
   const aiServiceUrl = getAiServiceUrl();
   try {
-    const aiRes = await fetch(`${aiServiceUrl}/${action}/${id}`, {
-      method: 'POST',
-      headers: getAiServiceHeaders(false),
-      signal: AbortSignal.timeout(45000),
-    });
+    const aiRes = await fetch(
+      `${aiServiceUrl}/${action}/${id}?org_id=${encodeURIComponent(orgId)}`,
+      {
+        method: 'POST',
+        headers: getAiServiceHeaders(false),
+        signal: AbortSignal.timeout(45000),
+      },
+    );
 
     if (!aiRes.ok) {
+      if (aiRes.status === 404) {
+        res.status(404).json({
+          error: 'No health score found for customer yet. Score the customer first.',
+          code: 'NOT_FOUND',
+        });
+        return;
+      }
       console.error(`[CustomersRoute] AI service ${action} returned status ${aiRes.status}`);
       res.status(503).json({
         error: 'AI service is temporarily unavailable. Please retry in a moment.',

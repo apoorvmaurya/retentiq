@@ -1,18 +1,19 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { db, schema } from '../lib/db.js';
 import { eq, sql, and, gte } from 'drizzle-orm';
+import { RISK_TIERS } from '@retentiq/shared';
 
 const router = Router();
 
 /**
  * GET /api/analytics/overview
- * Aggregated org overview:
- * { total_customers, avg_health_score, at_risk_count (score<40),
- *   critical_count (score<20), revenue_at_risk (sum mrr where score<40) }
+ * Aggregated org overview using canonical RISK_TIERS bounds.
  */
 router.get('/overview', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const orgId = req.user!.org_id;
+    const atRiskMax = RISK_TIERS.atRiskMaxExclusive;
+    const criticalMax = RISK_TIERS.criticalMaxExclusive;
 
     // Subquery scoped to orgId to get latest health score without scanning other tenants
     const hsSub = db
@@ -32,9 +33,9 @@ router.get('/overview', async (req: Request, res: Response, next: NextFunction) 
       .select({
         totalCustomers: sql<number>`count(distinct ${schema.customers.id})::int`,
         avgHealthScore: sql<number>`coalesce(avg(${hsSub.score}), 0)::int`,
-        atRiskCount: sql<number>`count(distinct case when ${hsSub.score} < 40 then ${schema.customers.id} else null end)::int`,
-        criticalCount: sql<number>`count(distinct case when ${hsSub.score} < 20 then ${schema.customers.id} else null end)::int`,
-        revenueAtRisk: sql<string>`coalesce(sum(case when ${hsSub.score} < 40 then ${schema.customers.mrr} else 0 end), 0)::text`,
+        atRiskCount: sql<number>`count(distinct case when ${hsSub.score} < ${atRiskMax} then ${schema.customers.id} else null end)::int`,
+        criticalCount: sql<number>`count(distinct case when ${hsSub.score} < ${criticalMax} then ${schema.customers.id} else null end)::int`,
+        revenueAtRisk: sql<string>`coalesce(sum(case when ${hsSub.score} < ${atRiskMax} then ${schema.customers.mrr} else 0 end), 0)::text`,
       })
       .from(schema.customers)
       .leftJoin(hsSub, and(eq(schema.customers.id, hsSub.customerId), eq(hsSub.rowNum, 1)))
@@ -56,6 +57,7 @@ router.get('/overview', async (req: Request, res: Response, next: NextFunction) 
 /**
  * GET /api/analytics/retention-roi
  * Returns { accounts_saved, total_revenue_saved, actions_this_month }.
+ * Deduplicates saved MRR per customerId so multiple actions on one account do not double-count.
  */
 router.get('/retention-roi', async (req: Request, res: Response, next: NextFunction) => {
   try {
@@ -69,14 +71,21 @@ router.get('/retention-roi', async (req: Request, res: Response, next: NextFunct
     const now = new Date();
     const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
 
-    const successfulActions = actions.filter(
-      (a) => a.outcome === 'success' || a.outcome === 'completed' || a.outcome === 'recovered',
-    );
-    const accountsSaved = successfulActions.length;
-    const totalRevenueSaved = successfulActions.reduce(
-      (sum, a) => sum + parseFloat(a.revenueSaved),
-      0,
-    );
+    const savedByCustomer = new Map<string, number>();
+    for (const a of actions) {
+      if (a.outcome === 'success' || a.outcome === 'completed' || a.outcome === 'recovered') {
+        const rev = parseFloat(a.revenueSaved) || 0;
+        const prev = savedByCustomer.get(a.customerId) ?? 0;
+        if (rev > prev || !savedByCustomer.has(a.customerId)) {
+          savedByCustomer.set(a.customerId, Math.max(prev, rev));
+        }
+      }
+    }
+    const accountsSaved = savedByCustomer.size;
+    let totalRevenueSaved = 0;
+    for (const rev of savedByCustomer.values()) {
+      totalRevenueSaved += rev;
+    }
     const actionsThisMonth = actions.filter((a) => {
       const d = new Date(a.actionedAt!);
       return d >= startOfMonth;
@@ -283,7 +292,7 @@ router.get('/cohort-retention', async (req: Request, res: Response, next: NextFu
       .select({
         customerId: schema.customers.id,
         hasM1:
-          sql<number>`max(case when ${schema.events.occurredAt} >= ${schema.customers.createdAt} + interval '0 days' and ${schema.events.occurredAt} <= ${schema.customers.createdAt} + interval '30 days' then 1 else 0 end)`.as(
+          sql<number>`max(case when ${schema.events.occurredAt} >= ${schema.customers.createdAt} + interval '30 days' and ${schema.events.occurredAt} <= ${schema.customers.createdAt} + interval '60 days' then 1 else 0 end)`.as(
             'has_m1',
           ),
         hasM3:
@@ -300,7 +309,10 @@ router.get('/cohort-retention', async (req: Request, res: Response, next: NextFu
           ),
       })
       .from(schema.customers)
-      .leftJoin(schema.events, eq(schema.customers.id, schema.events.customerId))
+      .leftJoin(
+        schema.events,
+        and(eq(schema.customers.id, schema.events.customerId), eq(schema.events.orgId, orgId)),
+      )
       .where(eq(schema.customers.orgId, orgId))
       .groupBy(schema.customers.id);
 

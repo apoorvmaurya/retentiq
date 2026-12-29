@@ -37,6 +37,7 @@ import {
   DEMO_CUSTOMERS_LIST,
 } from '@/lib/demoData';
 import { Sparkles } from 'lucide-react';
+import { RISK_TIERS } from '@retentiq/shared';
 
 export default function OverviewPage() {
   const router = useRouter();
@@ -164,7 +165,7 @@ export default function OverviewPage() {
         totalScore += score;
         scoredCount++;
 
-        if (score < 40) {
+        if (score < RISK_TIERS.atRiskMaxExclusive) {
           atRisk++;
           revAtRisk += parseFloat(c.mrr || '0');
         }

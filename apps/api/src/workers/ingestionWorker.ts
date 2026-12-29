@@ -24,11 +24,31 @@ const csvRowSchema = z.object({
 });
 
 export async function processIngestionJobs(): Promise<void> {
-  const queuedJobs = await db
-    .select()
-    .from(schema.jobs)
-    .where(eq(schema.jobs.status, 'queued'))
-    .limit(5);
+  const claimedResult = await db.execute(sql`
+    UPDATE jobs
+    SET status = 'processing'
+    WHERE id IN (
+      SELECT id
+      FROM jobs
+      WHERE status = 'queued'
+      ORDER BY created_at ASC
+      LIMIT 5
+      FOR UPDATE SKIP LOCKED
+    )
+    RETURNING id, org_id AS "orgId", type, payload, status, error, created_at AS "createdAt"
+  `);
+
+  const queuedJobs = (
+    Array.isArray(claimedResult) ? claimedResult : ((claimedResult as any)?.rows ?? [])
+  ) as Array<{
+    id: string;
+    orgId: string;
+    type: string;
+    payload: unknown;
+    status: string;
+    error: string | null;
+    createdAt: Date | null;
+  }>;
 
   if (queuedJobs.length === 0) {
     return;
@@ -40,8 +60,6 @@ export async function processIngestionJobs(): Promise<void> {
       `[IngestionWorker] Processing job...`,
     );
     try {
-      await db.update(schema.jobs).set({ status: 'processing' }).where(eq(schema.jobs.id, job.id));
-
       const payload = job.payload as any;
 
       if (job.type === 'stripe') {
@@ -152,31 +170,51 @@ export async function handleStripeJob(event: any, orgId: string, jobId?: string)
   const orgIdStr = customer.orgId;
 
   if (event.type === 'customer.subscription.updated' && subscription) {
-    const item = subscription.items?.data?.[0];
-    const price = item?.price;
-    const quantity = typeof item?.quantity === 'number' && item.quantity > 0 ? item.quantity : 1;
-    let monthlyCents = price?.unit_amount ? price.unit_amount * quantity : 0;
-    const interval = price?.recurring?.interval;
-    const intervalCount =
-      typeof price?.recurring?.interval_count === 'number' && price.recurring.interval_count > 0
-        ? price.recurring.interval_count
-        : 1;
-    if (interval === 'year') {
-      monthlyCents = monthlyCents / (12 * intervalCount);
-    } else if (interval === 'month') {
-      monthlyCents = monthlyCents / intervalCount;
-    } else if (interval === 'week') {
-      monthlyCents = (monthlyCents * 52) / (12 * intervalCount);
-    } else if (interval === 'day') {
-      monthlyCents = (monthlyCents * 30) / intervalCount;
+    const subStatus = String(subscription.status || '').toLowerCase();
+    const isInactive = ['canceled', 'unpaid', 'incomplete_expired', 'paused'].includes(subStatus);
+    const items: any[] = Array.isArray(subscription.items?.data) ? subscription.items.data : [];
+
+    let totalMonthlyCents = 0;
+    if (!isInactive) {
+      for (const item of items) {
+        const price = item?.price;
+        if (!price?.recurring) continue;
+        const quantity =
+          typeof item?.quantity === 'number' && item.quantity > 0 ? item.quantity : 1;
+        let itemMonthlyCents =
+          typeof price.unit_amount === 'number' && price.unit_amount > 0
+            ? price.unit_amount * quantity
+            : 0;
+        const interval = price.recurring.interval;
+        const intervalCount =
+          typeof price.recurring.interval_count === 'number' && price.recurring.interval_count > 0
+            ? price.recurring.interval_count
+            : 1;
+        if (interval === 'year') {
+          itemMonthlyCents = itemMonthlyCents / (12 * intervalCount);
+        } else if (interval === 'month') {
+          itemMonthlyCents = itemMonthlyCents / intervalCount;
+        } else if (interval === 'week') {
+          itemMonthlyCents = (itemMonthlyCents * 52) / (12 * intervalCount);
+        } else if (interval === 'day') {
+          itemMonthlyCents = (itemMonthlyCents * 30) / intervalCount;
+        } else {
+          continue;
+        }
+        totalMonthlyCents += itemMonthlyCents;
+      }
     }
-    const mrr = (monthlyCents / 100).toFixed(2);
-    const planTier = price?.nickname || subscription.plan?.nickname || 'Pro';
+
+    const mrr = (totalMonthlyCents / 100).toFixed(2);
+    const primaryPrice = items[0]?.price;
+    const planTier = isInactive
+      ? 'churned'
+      : primaryPrice?.nickname || subscription.plan?.nickname || 'Pro';
 
     await db
       .update(schema.customers)
       .set({ planTier, mrr })
-      .where(eq(schema.customers.id, customerIdStr));
+      .where(and(eq(schema.customers.id, customerIdStr), eq(schema.customers.orgId, orgIdStr)));
 
     await db.insert(schema.events).values({
       customerId: customerIdStr,
@@ -196,7 +234,7 @@ export async function handleStripeJob(event: any, orgId: string, jobId?: string)
     await db
       .update(schema.customers)
       .set({ planTier: 'churned', mrr: '0.00' })
-      .where(eq(schema.customers.id, customerIdStr));
+      .where(and(eq(schema.customers.id, customerIdStr), eq(schema.customers.orgId, orgIdStr)));
 
     await db.insert(schema.events).values({
       customerId: customerIdStr,
@@ -496,7 +534,11 @@ export async function handleIntercomJob(
 
     await computeAndTriggerRescore(customerId, orgId);
   } else if (topic === 'conversation.rated') {
-    const rating = item.conversation_rating?.rating || 0;
+    const rawRating = item.conversation_rating?.rating;
+    const rating =
+      rawRating !== undefined && rawRating !== null && Number.isFinite(Number(rawRating))
+        ? Number(rawRating)
+        : 0;
     const comment = item.conversation_rating?.remark || '';
 
     await db.insert(schema.events).values({
@@ -541,13 +583,6 @@ export async function handleMixpanelJob(
     }
   }
 
-  if (!username) {
-    username = process.env.MIXPANEL_SERVICE_ACCOUNT_USERNAME || '';
-  }
-  if (!secret) {
-    secret = process.env.MIXPANEL_SERVICE_ACCOUNT_SECRET || '';
-  }
-
   const today = new Date();
   const thirtyDaysAgo = new Date();
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
@@ -565,7 +600,12 @@ export async function handleMixpanelJob(
     await db
       .update(schema.integrations)
       .set({ status: 'degraded' })
-      .where(eq(schema.integrations.id, mixpanelIntegration.id));
+      .where(
+        and(
+          eq(schema.integrations.id, mixpanelIntegration.id),
+          eq(schema.integrations.orgId, orgId),
+        ),
+      );
     throw new IntegrationError('Mixpanel service account credentials not configured.', {
       jobId,
       orgId,
@@ -577,6 +617,7 @@ export async function handleMixpanelJob(
 
       const response = await fetch(url, {
         headers: { Authorization: authHeader },
+        signal: AbortSignal.timeout(15000),
       });
 
       if (!response.ok) {
@@ -605,7 +646,12 @@ export async function handleMixpanelJob(
       await db
         .update(schema.integrations)
         .set({ status: 'degraded' })
-        .where(eq(schema.integrations.id, mixpanelIntegration.id));
+        .where(
+          and(
+            eq(schema.integrations.id, mixpanelIntegration.id),
+            eq(schema.integrations.orgId, orgId),
+          ),
+        );
       throw appErr;
     }
   }
@@ -659,6 +705,7 @@ export async function handleMixpanelJob(
       .from(schema.events)
       .where(
         and(
+          eq(schema.events.orgId, orgId),
           eq(schema.events.customerId, customer.id),
           eq(schema.events.eventType, eventType),
           eq(schema.events.occurredAt, occurredTime),
@@ -683,7 +730,9 @@ export async function handleMixpanelJob(
   await db
     .update(schema.integrations)
     .set({ lastSyncedAt: new Date() })
-    .where(eq(schema.integrations.id, mixpanelIntegration.id));
+    .where(
+      and(eq(schema.integrations.id, mixpanelIntegration.id), eq(schema.integrations.orgId, orgId)),
+    );
 }
 
 let pollerInterval: NodeJS.Timeout | null = null;

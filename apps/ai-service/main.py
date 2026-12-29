@@ -21,8 +21,11 @@ from services import (
 load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), "../../.env"))
 load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), "../../.env.local"))
 
-logging.basicConfig(level=logging.INFO)
+log_level_name = os.getenv("LOG_LEVEL", "INFO").upper()
+logging.basicConfig(level=getattr(logging, log_level_name, logging.INFO))
 logger = logging.getLogger("ai-service")
+
+_background_tasks: set[asyncio.Task] = set()
 
 _PLACEHOLDER_MARKERS = ("your-", "placeholder", "changeme", "change-me", "replace-me")
 
@@ -65,7 +68,9 @@ async def lifespan(app: FastAPI):
     _get_configured_internal_key()
     logger.info("Starting up RetentIQ AI microservice...")
     await select_best_model()
-    asyncio.create_task(background_startup_training())
+    task = asyncio.create_task(background_startup_training())
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
     yield
 
 
@@ -96,6 +101,25 @@ app.add_middleware(
 @app.head("/health")
 def health():
     return {"status": "ok", "model": settings.MODEL_ID}
+
+
+@app.get("/ready")
+async def ready():
+    client = get_supabase_client()
+    db_ok = False
+    if client:
+        try:
+            await asyncio.to_thread(lambda: client.table("organizations").select("id").limit(1).execute())
+            db_ok = True
+        except Exception as e:
+            logger.error(f"Readiness DB check failed: {e}")
+    model_ok = getattr(classifier, "model", None) is not None
+    if not (db_ok and model_ok):
+        raise HTTPException(
+            status_code=503,
+            detail={"status": "not_ready", "db": db_ok, "model_loaded": model_ok},
+        )
+    return {"status": "ready", "db": db_ok, "model_loaded": model_ok}
 
 
 @app.get("/")

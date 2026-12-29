@@ -30,6 +30,7 @@ from services import (
     get_groq_client,
     get_supabase_client,
     jobs,
+    prune_jobs,
     save_health_score_and_usage,
     settings,
 )
@@ -47,17 +48,19 @@ async def score_customer(request: ScoreCustomerRequest):
     # 1. Compute features if not provided
     features = request.features
     if not features:
-        features_dict = compute_features(request.customer_id, request.org_id, supabase_client)
+        features_dict = await asyncio.to_thread(compute_features, request.customer_id, request.org_id, supabase_client)
         features = FeatureDict(**features_dict)
 
-    score, prob = get_numerical_metrics(features)
+    score, prob = await asyncio.to_thread(get_numerical_metrics, features)
 
     # Query custom weights if available in Supabase
     weights = None
     if supabase_client:
         try:
             db_org_id = resolve_uuid(request.org_id, "org")
-            weights_res = supabase_client.table("score_weights").select("*").eq("org_id", db_org_id).execute()
+            weights_res = await asyncio.to_thread(
+                supabase_client.table("score_weights").select("*").eq("org_id", db_org_id).execute
+            )
             if weights_res.data:
                 weights = weights_res.data[0]
         except Exception as w_err:
@@ -83,6 +86,7 @@ async def score_customer(request: ScoreCustomerRequest):
             cost=cost,
             endpoint="/score/customer",
             model_used="scikit-learn-local",
+            persist_score=request.persist,
         )
 
         return {
@@ -100,7 +104,7 @@ async def score_customer(request: ScoreCustomerRequest):
         }
 
     try:
-        shap_values = classifier.get_shap_values(features.model_dump())
+        shap_values = await asyncio.to_thread(classifier.get_shap_values, features.model_dump())
         prompt_content, _shap_details_str, relevant_features = prepare_score_prompt_content(
             features, score, prob, shap_values
         )
@@ -138,6 +142,7 @@ async def score_customer(request: ScoreCustomerRequest):
             cost=cost,
             endpoint="/score/customer",
             model_used=settings.MODEL_ID,
+            persist_score=request.persist,
         )
 
         return {
@@ -165,6 +170,7 @@ async def score_customer(request: ScoreCustomerRequest):
             cost=0.0,
             endpoint="/score/customer",
             model_used="scikit-learn-local",
+            persist_score=request.persist,
         )
         return {
             "customer_id": request.customer_id,
@@ -345,7 +351,7 @@ async def run_bulk_scoring_job(job_id: str, customers: list[CustomerJobItem]):
         jobs[job_id]["progress"] = progress_pct
         jobs[job_id]["progress_pct"] = progress_pct
 
-    jobs[job_id]["status"] = "completed"
+    jobs[job_id]["status"] = "failed" if (total > 0 and failed == total) else "completed"
 
 
 @router.post("/score/bulk")
@@ -363,6 +369,7 @@ async def score_bulk(request: BulkScoreRequest, background_tasks: BackgroundTask
         "completed": 0,
         "failed": 0,
     }
+    prune_jobs()
 
     background_tasks.add_task(run_bulk_scoring_job, job_id, request.customers)
     return {"job_id": job_id, "total": len(request.customers)}

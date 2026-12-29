@@ -94,7 +94,9 @@ async def test_save_health_score_and_usage():
     mock_sb = MagicMock()
     mock_table = MagicMock()
     mock_sb.table.return_value = mock_table
-    mock_table.select.return_value.eq.return_value.execute.return_value = MagicMock(data=[{"id": "test"}])
+    mock_table.select.return_value.eq.return_value.eq.return_value.limit.return_value.execute.return_value = MagicMock(
+        data=[{"id": "test"}]
+    )
     mock_table.insert.return_value.execute.return_value = MagicMock(data=[{"id": "test"}])
 
     with patch("services.get_supabase_client", return_value=mock_sb):
@@ -107,6 +109,7 @@ async def test_save_health_score_and_usage():
             confidence=0.9,
         )
         await save_health_score_and_usage("cust-1", "org-1", output, 150, 0.001, "/api/score")
+        assert mock_table.insert.call_count == 2
 
 
 def test_churn_classifier_methods(tmp_path):

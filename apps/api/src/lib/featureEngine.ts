@@ -125,7 +125,7 @@ export async function computeFeatures(customerId: string, orgId: string): Promis
   const billingEvents = events30d.filter(
     (e) =>
       e.eventType === 'payment_failed' ||
-      (e.eventType === 'billing_change' && (e.payload as any).to === 'churned'),
+      (e.eventType === 'billing_change' && (e.payload as any)?.to === 'churned'),
   );
   const billing_events = billingEvents.length;
 
@@ -221,6 +221,7 @@ export async function computeAndTriggerRescore(customerId: string, orgId: string
         customer_id: customerId,
         org_id: orgId,
         features,
+        persist: false,
       }),
       signal: AbortSignal.timeout(15000),
     });

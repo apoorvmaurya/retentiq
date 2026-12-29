@@ -44,6 +44,7 @@ vi.mock('../../lib/db.js', () => {
       }),
     }),
     delete: vi.fn(),
+    execute: vi.fn().mockResolvedValue([]),
   };
 
   return {
@@ -101,7 +102,7 @@ describe('Ingestion Worker Suite', () => {
 
   describe('processIngestionJobs', () => {
     it('should return early when no queued jobs exist', async () => {
-      (db.select as any).mockReturnValue(createMockChain([]));
+      (db.execute as any).mockResolvedValueOnce([]);
       await processIngestionJobs();
       expect(db.update).not.toHaveBeenCalled();
     });
@@ -115,21 +116,31 @@ describe('Ingestion Worker Suite', () => {
           type: 'customer.subscription.updated',
           data: {
             object: {
+              status: 'active',
               customer_email: 'user@example.com',
-              items: { data: [{ price: { unit_amount: 5000, nickname: 'Pro' } }] },
+              items: {
+                data: [
+                  {
+                    quantity: 2,
+                    price: {
+                      unit_amount: 5000,
+                      nickname: 'Pro',
+                      recurring: { interval: 'month', interval_count: 1 },
+                    },
+                  },
+                ],
+              },
             },
           },
         },
       };
 
-      let call = 0;
-      (db.select as any).mockImplementation(() => {
-        call++;
-        if (call === 1) return createMockChain([mockJob]);
-        return createMockChain([
+      (db.execute as any).mockResolvedValueOnce([mockJob]);
+      (db.select as any).mockImplementation(() =>
+        createMockChain([
           { id: 'cust-1', orgId: 'org-1', email: 'user@example.com', planTier: 'Basic' },
-        ]);
-      });
+        ]),
+      );
 
       await processIngestionJobs();
       expect(db.update).toHaveBeenCalled();

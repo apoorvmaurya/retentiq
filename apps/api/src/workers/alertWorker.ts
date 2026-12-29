@@ -13,6 +13,45 @@ import {
   resolveSlackEmoji,
   RuleCondition,
 } from '../lib/alertRules.js';
+import { RISK_TIERS } from '@retentiq/shared';
+
+// Per-instance 24h cooldown map for integration sync failure notifications
+const integrationAlertCooldowns = new Map<string, number>();
+const INTEGRATION_ALERT_COOLDOWN_MS = 24 * 60 * 60 * 1000;
+
+function escapeHtml(val: string): string {
+  return val
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+async function runWithAdvisoryLock(lockKey: number, fn: () => Promise<void>): Promise<void> {
+  let acquired = false;
+  try {
+    const res = await db.execute(sql`SELECT pg_try_advisory_lock(${lockKey}) AS locked`);
+    const row = Array.isArray(res) ? res[0] : (res as any)?.rows?.[0];
+    acquired = Boolean(row?.locked);
+  } catch (err) {
+    logger.error({ err: toAppError(err), lockKey }, '[AlertWorker] Advisory lock check failed');
+    return;
+  }
+  if (!acquired) {
+    logger.info({ lockKey }, '[AlertWorker] Skipping cron job — another instance holds lock');
+    return;
+  }
+  try {
+    await fn();
+  } finally {
+    try {
+      await db.execute(sql`SELECT pg_advisory_unlock(${lockKey})`);
+    } catch (err) {
+      logger.warn({ err: toAppError(err), lockKey }, '[AlertWorker] Failed to release lock');
+    }
+  }
+}
 
 // Nodemailer transport initialization
 const host = process.env.SMTP_HOST;
@@ -384,7 +423,8 @@ export async function checkAndDeliverAlerts(): Promise<void> {
 
                   await transporter.sendMail({
                     from: process.env.SMTP_FROM || 'noreply@retentiq.io',
-                    to: toEmails.join(', '),
+                    to: process.env.SMTP_FROM || 'noreply@retentiq.io',
+                    bcc: toEmails,
                     subject: `[RetentIQ ${evaluation.priority.toUpperCase()}] Churn Risk: ${customer.company}`,
                     html: emailHtml,
                   });
@@ -527,20 +567,31 @@ export async function runRoiAggregation(): Promise<void> {
   try {
     await verifyRoiRecoveries();
 
-    const rawAggregates = await db
-      .select({
-        orgId: schema.retentionActions.orgId,
-        month: sql<string>`to_char(${schema.retentionActions.actionedAt}, 'YYYY-MM')`,
-        accountsSaved: sql<number>`count(distinct case when ${schema.retentionActions.outcome} in ('success', 'completed', 'recovered') then ${schema.retentionActions.customerId} else null end)::int`,
-        revenueSaved: sql<string>`coalesce(sum(case when ${schema.retentionActions.outcome} in ('success', 'completed', 'recovered') then ${schema.retentionActions.revenueSaved} else 0 end), 0)::text`,
-      })
-      .from(schema.retentionActions)
-      .groupBy(
-        schema.retentionActions.orgId,
-        sql`to_char(${schema.retentionActions.actionedAt}, 'YYYY-MM')`,
-      );
+    const rawAggregates = await db.execute(sql`
+      WITH deduped AS (
+        SELECT
+          org_id,
+          to_char(actioned_at, 'YYYY-MM') AS month,
+          customer_id,
+          MAX(revenue_saved) AS max_revenue_saved
+        FROM retention_actions
+        WHERE outcome IN ('success', 'completed', 'recovered')
+        GROUP BY org_id, to_char(actioned_at, 'YYYY-MM'), customer_id
+      )
+      SELECT
+        org_id AS "orgId",
+        month,
+        COUNT(*)::int AS "accountsSaved",
+        COALESCE(SUM(max_revenue_saved), 0)::text AS "revenueSaved"
+      FROM deduped
+      GROUP BY org_id, month
+    `);
 
-    for (const agg of rawAggregates) {
+    const aggRows = (
+      Array.isArray(rawAggregates) ? rawAggregates : ((rawAggregates as any)?.rows ?? [])
+    ) as Array<{ orgId: string; month: string; accountsSaved: number; revenueSaved: string }>;
+
+    for (const agg of aggRows) {
       if (!agg.orgId || !agg.month) continue;
 
       const existing = await db
@@ -592,9 +643,20 @@ export async function checkIntegrationsHealth(): Promise<void> {
       .from(schema.integrations)
       .where(eq(schema.integrations.status, 'active'));
 
+    const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000')
+      .split(',')[0]
+      .trim()
+      .replace(/\/+$/, '');
+
     for (const integration of activeIntegrations) {
       const lastSync = integration.lastSyncedAt ? new Date(integration.lastSyncedAt) : null;
       if (!lastSync || lastSync < twentyFourHoursAgo) {
+        const lastAlerted = integrationAlertCooldowns.get(integration.id) ?? 0;
+        if (Date.now() - lastAlerted < INTEGRATION_ALERT_COOLDOWN_MS) {
+          continue;
+        }
+        integrationAlertCooldowns.set(integration.id, Date.now());
+
         logger.warn(
           { orgId: integration.orgId, provider: integration.provider },
           `[AlertWorker] Integration has not synced for > 24 hours.`,
@@ -611,32 +673,36 @@ export async function checkIntegrationsHealth(): Promise<void> {
           );
 
         if (admins.length > 0) {
+          const safeProvider = escapeHtml(String(integration.provider || 'integration'));
+          const safeIntegrationsUrl = escapeHtml(`${appUrl}/dashboard/integrations`);
           const emailHtml = `
             <div style="font-family: sans-serif; padding: 20px; color: #1e293b;">
               <h2 style="color: #ef4444;">⚠️ Integration Sync Failure Alert</h2>
-              <p>Your <strong>${integration.provider}</strong> integration has not successfully synced data in the last 24 hours.</p>
+              <p>Your <strong>${safeProvider}</strong> integration has not successfully synced data in the last 24 hours.</p>
               <p>Please log in to your dashboard to verify API keys and credentials.</p>
               <p style="margin: 20px 0;">
-                <a href="${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/dashboard/integrations" style="background-color: #0f172a; color: white; padding: 10px 20px; text-decoration: none; border-radius: 6px; font-weight: bold;">Check Integration Status</a>
+                <a href="${safeIntegrationsUrl}" style="background-color: #0f172a; color: white; padding: 10px 20px; text-decoration: none; border-radius: 6px; font-weight: bold;">Check Integration Status</a>
               </p>
             </div>
           `;
 
-          for (const admin of admins) {
+          const adminEmails = admins.map((a) => a.email).filter((e): e is string => Boolean(e));
+          if (adminEmails.length > 0) {
             try {
               await transporter.sendMail({
                 from: process.env.SMTP_FROM || 'noreply@retentiq.io',
-                to: admin.email,
+                to: process.env.SMTP_FROM || 'noreply@retentiq.io',
+                bcc: adminEmails,
                 subject: `[RetentIQ Alert] Integration Sync Failed: ${integration.provider}`,
                 html: emailHtml,
               });
               logger.info(
-                { email: admin.email },
+                { orgId: integration.orgId, recipientCount: adminEmails.length },
                 `[AlertWorker] Dispatched sync failure notification`,
               );
             } catch (err: unknown) {
               logger.error(
-                { err: toAppError(err), email: admin.email },
+                { err: toAppError(err), orgId: integration.orgId },
                 `[AlertWorker] Failed to email sync alert`,
               );
             }
@@ -669,7 +735,8 @@ export async function sendWeeklyEmailDigest(): Promise<void> {
         .where(
           and(
             eq(schema.customers.orgId, org.id),
-            sql`${schema.healthScores.score} < 40`,
+            eq(schema.healthScores.orgId, org.id),
+            sql`${schema.healthScores.score} < ${RISK_TIERS.atRiskMaxExclusive}`,
             gte(schema.healthScores.scoredAt, oneWeekAgo),
           ),
         );
@@ -699,14 +766,6 @@ export async function sendWeeklyEmailDigest(): Promise<void> {
       const members = await db.select().from(schema.users).where(eq(schema.users.orgId, org.id));
       if (members.length === 0) continue;
 
-      const escapeHtml = (val: string) =>
-        val
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;')
-          .replace(/'/g, '&#39;');
-
       const criticalRowsHtml =
         uniqueCriticalList.length > 0
           ? uniqueCriticalList
@@ -715,18 +774,21 @@ export async function sendWeeklyEmailDigest(): Promise<void> {
                   `<tr><td style="padding: 8px; border-bottom: 1px solid #E2E8F0;">${escapeHtml(String(c.name || ''))} (${escapeHtml(String(c.company || ''))})</td><td style="padding: 8px; border-bottom: 1px solid #E2E8F0; color: #EF4444; font-weight: bold;">${Number(c.score)}</td></tr>`,
               )
               .join('')
-          : '<tr><td colspan="2" style="padding: 8px; color: #64748B;">No new Critical accounts this week! 🎉</td></tr>';
+          : '<tr><td colspan="2" style="padding: 8px; color: #64748B;">No new At-Risk accounts this week! 🎉</td></tr>';
 
       const improvementRowsHtml =
         improvements.length > 0
           ? improvements
               .map((c) => {
                 const savedVal = Number(c.revenueSaved || 0);
+                const isSaved = ['success', 'completed', 'recovered'].includes(
+                  String(c.outcome || ''),
+                );
                 const outcomeLabel =
-                  c.outcome === 'saved' && savedVal > 0
+                  isSaved && savedVal > 0
                     ? `$${savedVal.toLocaleString()} saved`
                     : `${c.outcome || 'recorded'}`;
-                const outcomeColor = c.outcome === 'saved' ? '#10B981' : '#64748B';
+                const outcomeColor = isSaved ? '#10B981' : '#64748B';
                 return `<tr><td style="padding: 8px; border-bottom: 1px solid #E2E8F0;">${escapeHtml(String(c.name || ''))} (${escapeHtml(String(c.company || ''))})</td><td style="padding: 8px; border-bottom: 1px solid #E2E8F0; color: ${outcomeColor}; font-weight: bold; text-transform: capitalize;">${escapeHtml(outcomeLabel)}</td></tr>`;
               })
               .join('')
@@ -739,14 +801,14 @@ export async function sendWeeklyEmailDigest(): Promise<void> {
           <div style="background-color: white; border: 1px solid #e2e8f0; border-radius: 12px; max-width: 600px; margin: 0 auto; padding: 32px;">
             <h2 style="color: #4f46e5; border-bottom: 1px solid #e2e8f0; padding-bottom: 16px;">Weekly RetentIQ Digest</h2>
             <p>Here is your weekly customer success summary for the week ending ${new Date().toLocaleDateString()}:</p>
-            <h3 style="color: #ef4444; margin-top: 24px;">🔴 Critical Risk Accounts</h3>
+            <h3 style="color: #ef4444; margin-top: 24px;">🔴 At-Risk &amp; Critical Accounts</h3>
             <table style="width: 100%; border-collapse: collapse;">
               <thead>
                 <tr style="background-color: #f1f5f9; text-align: left;"><th style="padding: 8px;">Customer</th><th style="padding: 8px;">Score</th></tr>
               </thead>
               <tbody>${criticalRowsHtml}</tbody>
             </table>
-            <h3 style="color: #10b981; margin-top: 24px;">💚 Recoveries & Interventions</h3>
+            <h3 style="color: #10b981; margin-top: 24px;">💚 Recoveries &amp; Interventions</h3>
             <table style="width: 100%; border-collapse: collapse;">
               <thead>
                 <tr style="background-color: #f1f5f9; text-align: left;"><th style="padding: 8px;">Customer</th><th style="padding: 8px;">Outcome</th></tr>
@@ -761,18 +823,23 @@ export async function sendWeeklyEmailDigest(): Promise<void> {
         </html>
       `;
 
-      for (const member of members) {
+      const memberEmails = members.map((m) => m.email).filter((e): e is string => Boolean(e));
+      if (memberEmails.length > 0) {
         try {
           await transporter.sendMail({
             from: process.env.SMTP_FROM || 'noreply@retentiq.io',
-            to: member.email,
+            to: process.env.SMTP_FROM || 'noreply@retentiq.io',
+            bcc: memberEmails,
             subject: `[RetentIQ] Your Weekly Customer Success Digest`,
             html: digestHtml,
           });
-          logger.info({ email: member.email }, `[AlertWorker] Dispatched weekly digest email`);
+          logger.info(
+            { orgId: org.id, recipientCount: memberEmails.length },
+            `[AlertWorker] Dispatched weekly digest email`,
+          );
         } catch (e: unknown) {
           logger.error(
-            { err: toAppError(e), email: member.email },
+            { err: toAppError(e), orgId: org.id },
             `[AlertWorker] Failed to send digest`,
           );
         }
@@ -833,7 +900,7 @@ export function startAlertWorker() {
   logger.info('[AlertWorker] Initializing alert delivery cron job (running every 5 minutes)...');
   const task1 = cron.schedule('*/5 * * * *', async () => {
     try {
-      await checkAndDeliverAlerts();
+      await runWithAdvisoryLock(740001, checkAndDeliverAlerts);
     } catch (err: unknown) {
       logger.error({ err: toAppError(err) }, '[AlertWorker] Cron job execution failed');
     }
@@ -842,7 +909,7 @@ export function startAlertWorker() {
 
   const task2 = cron.schedule('*/5 * * * *', async () => {
     try {
-      await runRoiAggregation();
+      await runWithAdvisoryLock(740002, runRoiAggregation);
     } catch (err: unknown) {
       logger.error({ err: toAppError(err) }, '[AlertWorker] ROI aggregation cron failed');
     }
@@ -851,7 +918,7 @@ export function startAlertWorker() {
 
   const task3 = cron.schedule('0 * * * *', async () => {
     try {
-      await checkIntegrationsHealth();
+      await runWithAdvisoryLock(740003, checkIntegrationsHealth);
     } catch (err: unknown) {
       logger.error({ err: toAppError(err) }, '[AlertWorker] Integrations health check cron failed');
     }
@@ -860,7 +927,7 @@ export function startAlertWorker() {
 
   const task4 = cron.schedule('0 0 * * 0', async () => {
     try {
-      await triggerModelRetrain();
+      await runWithAdvisoryLock(740004, triggerModelRetrain);
     } catch (err: unknown) {
       logger.error({ err: toAppError(err) }, '[AlertWorker] Weekly retraining cron failed');
     }
@@ -869,7 +936,7 @@ export function startAlertWorker() {
 
   const task5 = cron.schedule('0 8 * * 1', async () => {
     try {
-      await sendWeeklyEmailDigest();
+      await runWithAdvisoryLock(740005, sendWeeklyEmailDigest);
     } catch (err: unknown) {
       logger.error({ err: toAppError(err) }, '[AlertWorker] Weekly digest cron failed');
     }
