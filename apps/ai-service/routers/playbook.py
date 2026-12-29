@@ -1,7 +1,8 @@
+import asyncio
 import json
 import logging
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
 from feature_engine import compute_features, resolve_uuid
 from prompts import get_playbook_system_prompt, get_relevant_features
@@ -20,16 +21,16 @@ router = APIRouter(tags=["Playbook"])
 
 
 @router.post("/playbook/{customer_id}", response_model=PlaybookResponse)
-async def generate_playbook_post(customer_id: str):
-    return await generate_playbook(customer_id)
+async def generate_playbook_post(customer_id: str, org_id: str | None = Query(default=None)):
+    return await generate_playbook(customer_id, org_id=org_id)
 
 
 @router.get("/playbook/{customer_id}", response_model=PlaybookResponse)
-async def generate_playbook_get(customer_id: str):
-    return await generate_playbook(customer_id)
+async def generate_playbook_get(customer_id: str, org_id: str | None = Query(default=None)):
+    return await generate_playbook(customer_id, org_id=org_id)
 
 
-async def generate_playbook(customer_id: str):
+async def generate_playbook(customer_id: str, org_id: str | None = None):
     supabase_client = get_supabase_client()
     groq_client = get_groq_client()
     if not supabase_client:
@@ -38,15 +39,15 @@ async def generate_playbook(customer_id: str):
     db_cust_id = resolve_uuid(customer_id, "customer")
 
     try:
-        # Fetch latest health score from Supabase
-        score_res = (
+        # Fetch latest health score from Supabase (scoped by org_id when supplied)
+        query = (
             supabase_client.table("health_scores")
             .select("score, recommended_action, org_id")
             .eq("customer_id", db_cust_id)
-            .order("scored_at", desc=True)
-            .limit(1)
-            .execute()
         )
+        if org_id:
+            query = query.eq("org_id", resolve_uuid(org_id, "org"))
+        score_res = await asyncio.to_thread(query.order("scored_at", desc=True).limit(1).execute)
 
         score_data = score_res.data
         if not score_data:
@@ -56,11 +57,12 @@ async def generate_playbook(customer_id: str):
         recommended_action = score_data[0].get("recommended_action")
         org_id = score_data[0].get("org_id")
 
-        # Compute fresh features and SHAP values
-        features = compute_features(customer_id, org_id, supabase_client)
+        # Compute fresh features and SHAP values off the event loop
         relevant_features = []
+        features: dict = {}
         try:
-            shap_values = classifier.get_shap_values(features)
+            features = await asyncio.to_thread(compute_features, customer_id, org_id, supabase_client)
+            shap_values = await asyncio.to_thread(classifier.get_shap_values, features)
             relevant_features = get_relevant_features(shap_values, top_n=4)
             shap_items = sorted(shap_values.items(), key=lambda item: item[1], reverse=True)
             shap_details = []
@@ -69,7 +71,7 @@ async def generate_playbook(customer_id: str):
                 shap_details.append(f"- {feat}: {val:+.4f} ({direction})")
             shap_details_str = "\n".join(shap_details)
         except Exception as se_err:
-            logger.error(f"Failed to compute SHAP values in playbook: {se_err}")
+            logger.error(f"Failed to compute features/SHAP values in playbook: {se_err}")
             shap_details_str = "SHAP values unavailable"
 
         # Check if Groq client is offline
@@ -94,10 +96,14 @@ async def generate_playbook(customer_id: str):
             ]
             return PlaybookResponse(playbook=playbook_steps, model="rule-based-fallback")
 
+        prompt_features = dict(features)
+        if prompt_features.get("days_since_last_login") == 999:
+            prompt_features["days_since_last_login"] = "no login recorded in the last 30 days"
+
         prompt = f"""
         Customer Telemetry:
         - Current Health Score: {latest_score}/100
-        - Latest Features: {json.dumps(features)}
+        - Latest Features: {json.dumps(prompt_features)}
         - Model Risk Drivers (SHAP contributions):
         {shap_details_str}
         - Initial Recommendation: {recommended_action}
@@ -169,7 +175,7 @@ async def generate_playbook(customer_id: str):
                     supabase_client.table("groq_usage").insert(
                         {
                             "org_id": org_id,
-                            "endpoint": f"/playbook/{customer_id}",
+                            "endpoint": "/playbook/:id",
                             "tokens_used": total_tokens,
                             "model": playbook_model,
                             "cost_usd": round(cost, 6),

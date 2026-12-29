@@ -1,5 +1,7 @@
 import os
 import pickle
+import tempfile
+import threading
 
 import numpy as np
 from lightgbm import LGBMClassifier
@@ -10,6 +12,7 @@ class ChurnClassifier:
         # Put the model file inside the current directory
         current_dir = os.path.dirname(os.path.abspath(__file__))
         self.model_path = os.path.join(current_dir, model_path)
+        self._lock = threading.Lock()
         self.model = None
         self.explainer = None
         self.feature_names = [
@@ -27,10 +30,11 @@ class ChurnClassifier:
             "renewal_proximity",
         ]
 
-    def train_model(self, supabase_client=None, force=False):
-        """Trains a GradientBoostingClassifier on customer features."""
+    def train_model(self, supabase_client=None, force=False) -> dict:
+        """Trains a LightGBM churn classifier on customer features and returns honest status."""
         X = []
         y = []
+        skip_reason = "No training database client configured"
 
         real_data_loaded = False
         if supabase_client:
@@ -76,19 +80,23 @@ class ChurnClassifier:
                         real_data_loaded = True
                         print(f"[sklearn] Successfully loaded {len(X)} real customer feature vectors for training.")
                     else:
+                        skip_reason = f"Insufficient class diversity: found only class {np.unique(y).tolist()}"
                         print(
-                            f"[sklearn] Real training data contains only 1 class: {np.unique(y)}. Falling back to synthetic baseline dataset to ensure model can train."
+                            f"[sklearn] Real training data contains only 1 class: {np.unique(y)}. Falling back to baseline dataset."
                         )
                         X = []
                         y = []
+                else:
+                    skip_reason = f"Insufficient customer records for training ({len(customers)} < 20)"
             except Exception as e:
+                skip_reason = f"Failed to load real training data: {e}"
                 print(f"[sklearn] Failed to load real training data: {e}.")
 
         if not real_data_loaded:
             # Fall back to loading pre-trained baseline model if it exists
             if not force and self.load_model():
-                print("[sklearn] Loading baseline model. Retraining skipped due to insufficient real customer data.")
-                return
+                print(f"[sklearn] Loading baseline model. Retraining skipped: {skip_reason}.")
+                return {"status": "skipped", "reason": skip_reason}
 
             # If baseline model does not exist on disk, generate synthetic baseline dataset to train on
             print("[sklearn] Baseline model not found. Generating synthetic baseline dataset for training...")
@@ -156,41 +164,61 @@ class ChurnClassifier:
         y = np.array(y)
 
         # Fit classifier using LightGBM
-        self.model = LGBMClassifier(n_estimators=100, learning_rate=0.1, max_depth=3, random_state=42, verbose=-1)
-        self.model.fit(X, y)
+        new_model = LGBMClassifier(n_estimators=100, learning_rate=0.1, max_depth=3, random_state=42, verbose=-1)
+        new_model.fit(X, y)
 
         # Initialize and cache SHAP explainer
+        new_explainer = None
         try:
             import shap
 
-            self.explainer = shap.TreeExplainer(self.model)
+            new_explainer = shap.TreeExplainer(new_model)
             print("[SHAP] Explainer cached successfully during model training.")
         except Exception as se:
             print(f"[SHAP] Failed to initialize explainer during training: {se}")
 
-        # Save model to disk
-        try:
-            with open(self.model_path, "wb") as f:
-                pickle.dump(self.model, f)
-            print(f"[sklearn] Churn model trained and saved to {self.model_path}.")
-        except Exception as e:
-            print(f"[sklearn] Failed to save trained model: {e}")
+        with self._lock:
+            self.model = new_model
+            self.explainer = new_explainer
+
+            # Atomically save model to disk
+            try:
+                model_dir = os.path.dirname(self.model_path) or "."
+                fd, tmp_path = tempfile.mkstemp(prefix=".churn_model_", suffix=".tmp", dir=model_dir)
+                try:
+                    with os.fdopen(fd, "wb") as f:
+                        pickle.dump(new_model, f)
+                    os.replace(tmp_path, self.model_path)
+                except Exception:
+                    if os.path.exists(tmp_path):
+                        os.unlink(tmp_path)
+                    raise
+                print(f"[sklearn] Churn model trained and saved to {self.model_path}.")
+            except Exception as e:
+                print(f"[sklearn] Failed to save trained model: {e}")
+
+        if real_data_loaded:
+            return {"status": "trained", "source": "database", "samples": int(len(X))}
+        return {"status": "trained", "source": "synthetic_baseline", "samples": int(len(X)), "reason": skip_reason}
 
     def load_model(self):
         """Loads a pre-trained model if it exists, returns True if loaded."""
         if os.path.exists(self.model_path):
             try:
-                with open(self.model_path, "rb") as f:
-                    self.model = pickle.load(f)
-                print(f"[sklearn] Pre-trained churn model loaded successfully from {self.model_path}.")
-                # Initialize and cache SHAP explainer
-                try:
-                    import shap
+                with self._lock:
+                    with open(self.model_path, "rb") as f:
+                        loaded_model = pickle.load(f)
+                    loaded_explainer = None
+                    try:
+                        import shap
 
-                    self.explainer = shap.TreeExplainer(self.model)
-                    print("[SHAP] Explainer cached successfully during model loading.")
-                except Exception as se:
-                    print(f"[SHAP] Failed to initialize explainer during model loading: {se}")
+                        loaded_explainer = shap.TreeExplainer(loaded_model)
+                        print("[SHAP] Explainer cached successfully during model loading.")
+                    except Exception as se:
+                        print(f"[SHAP] Failed to initialize explainer during model loading: {se}")
+                    self.model = loaded_model
+                    self.explainer = loaded_explainer
+                print(f"[sklearn] Pre-trained churn model loaded successfully from {self.model_path}.")
                 return True
             except Exception as e:
                 print(f"[sklearn] Failed to load model: {e}")

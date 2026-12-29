@@ -1,3 +1,4 @@
+import asyncio
 import logging
 
 from fastapi import APIRouter, HTTPException
@@ -27,7 +28,9 @@ async def predict_churn(request: ChurnAnalysisRequest):
     db_cust_id = resolve_uuid(request.customer_id, "customer")
     if supabase_client:
         try:
-            res = supabase_client.table("customers").select("org_id").eq("id", db_cust_id).execute()
+            res = await asyncio.to_thread(
+                supabase_client.table("customers").select("org_id").eq("id", db_cust_id).execute
+            )
             if res.data:
                 org_id = res.data[0].get("org_id")
         except Exception as e:
@@ -72,11 +75,13 @@ async def predict_churn(request: ChurnAnalysisRequest):
 
 
 @router.post("/model/retrain")
-def retrain_model():
-    """Trigger retraining of the Gradient Boosting Classifier."""
+async def retrain_model():
+    """Trigger retraining of the LightGBM churn classifier and return honest status."""
     supabase_client = get_supabase_client()
     try:
-        classifier.train_model(supabase_client=supabase_client)
+        result = await asyncio.to_thread(classifier.train_model, supabase_client=supabase_client)
+        if isinstance(result, dict):
+            return result
         return {"status": "success", "message": "Model retrained successfully"}
     except Exception as e:
         logger.error(f"Failed to retrain model: {e}")

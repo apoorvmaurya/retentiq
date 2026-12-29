@@ -177,8 +177,8 @@ export default function AnalyticsPage() {
       ['Metric', 'Value'],
       ['Total Active Customers', overview.total_customers],
       ['Average Portfolio Health Score', overview.avg_health_score],
-      ['At Risk Count (Score < 40)', overview.at_risk_count],
-      ['Critical Risk Count (Score < 20)', overview.critical_count],
+      ['At Risk Count (Score < 50)', overview.at_risk_count],
+      ['Critical Risk Count (Score < 25)', overview.critical_count],
       ['Monthly Recurring Revenue (MRR) At Risk ($)', overview.revenue_at_risk],
       [],
       ['Risk Segment Distribution', 'Count'],
@@ -284,7 +284,7 @@ export default function AnalyticsPage() {
                 ${overview?.revenue_at_risk?.toLocaleString()}
               </span>
               <span className="text-[10px] text-slate-500 font-semibold block mt-1">
-                From accounts scored &lt; 40
+                From accounts scored &lt; 50
               </span>
             </div>
 
@@ -391,7 +391,7 @@ export default function AnalyticsPage() {
 
                 <div>
                   <div className="flex justify-between text-xs font-bold mb-1">
-                    <span className="text-slate-300">Medium Risk (70-79)</span>
+                    <span className="text-slate-300">Medium Risk (50-79)</span>
                     <span className="text-slate-400">{distribution?.medium || 0} accounts</span>
                   </div>
                   <div className="w-full bg-slate-900 h-2 rounded-full overflow-hidden">
@@ -406,7 +406,7 @@ export default function AnalyticsPage() {
 
                 <div>
                   <div className="flex justify-between text-xs font-bold mb-1">
-                    <span className="text-slate-300">High Risk (40-69)</span>
+                    <span className="text-slate-300">High Risk (25-49)</span>
                     <span className="text-slate-400">{distribution?.high || 0} accounts</span>
                   </div>
                   <div className="w-full bg-slate-900 h-2 rounded-full overflow-hidden">
@@ -421,7 +421,7 @@ export default function AnalyticsPage() {
 
                 <div>
                   <div className="flex justify-between text-xs font-bold mb-1">
-                    <span className="text-slate-300">Critical Risk (0-39)</span>
+                    <span className="text-slate-300">Critical Risk (0-24)</span>
                     <span className="text-slate-400">{distribution?.critical || 0} accounts</span>
                   </div>
                   <div className="w-full bg-slate-900 h-2 rounded-full overflow-hidden">

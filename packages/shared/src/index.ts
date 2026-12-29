@@ -30,6 +30,26 @@ export interface Customer {
 
 export type RiskTier = 'low' | 'medium' | 'high' | 'critical';
 
+/**
+ * Canonical health-score risk-tier thresholds shared across web, API, and AI service.
+ * Higher health scores mean lower churn risk.
+ */
+export const RISK_TIERS = {
+  low: { min: 80, max: 100 },
+  medium: { min: 50, max: 79 },
+  high: { min: 25, max: 49 },
+  critical: { min: 0, max: 24 },
+  atRiskMaxExclusive: 50,
+  criticalMaxExclusive: 25,
+} as const;
+
+export function getRiskTier(score: number): RiskTier {
+  if (score >= RISK_TIERS.low.min) return 'low';
+  if (score >= RISK_TIERS.medium.min) return 'medium';
+  if (score >= RISK_TIERS.high.min) return 'high';
+  return 'critical';
+}
+
 export interface HealthScore {
   id: string;
   customer_id: string;

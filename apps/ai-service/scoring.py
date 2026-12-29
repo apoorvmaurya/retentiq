@@ -108,7 +108,10 @@ def calculate_fallback_churn(req: ChurnAnalysisRequest) -> ChurnAnalysisResponse
     elif req.feature_usage_drop_percent > 15:
         score -= 12
         factors.append(f"Decline in feature usage (-{req.feature_usage_drop_percent}%)")
-    if req.days_since_last_login > 14:
+    if req.days_since_last_login >= 999:
+        score -= 30
+        factors.append("No login activity recorded in the last 30 days")
+    elif req.days_since_last_login > 14:
         score -= 30
         factors.append(f"No login activity for {req.days_since_last_login} days")
     elif req.days_since_last_login > 7:
@@ -177,7 +180,10 @@ def calculate_fallback_score_from_features(features: FeatureDict) -> HealthScore
         score -= 10
         factors.append(f"Moderate support ticket volume ({features.support_ticket_volume} tickets)")
 
-    if features.days_since_last_login > 14:
+    if features.days_since_last_login >= 999:
+        score -= 30
+        factors.append("No login activity recorded in the last 30 days")
+    elif features.days_since_last_login > 14:
         score -= 30
         factors.append(f"No login activity for {features.days_since_last_login} days")
     elif features.days_since_last_login > 7:
@@ -338,7 +344,9 @@ def get_fallback_with_sklearn(features: FeatureDict, score: int, prob: float) ->
         factors.append("Low feature adoption score")
     if features.support_ticket_volume > 5:
         factors.append(f"High support ticket volume ({features.support_ticket_volume} tickets)")
-    if features.days_since_last_login > 10:
+    if features.days_since_last_login >= 999:
+        factors.append("No login activity recorded in the last 30 days")
+    elif features.days_since_last_login > 10:
         factors.append(f"Inactive for {features.days_since_last_login} days")
     if not factors:
         factors = ["Consistent login activity", "Healthy feature adoption"]

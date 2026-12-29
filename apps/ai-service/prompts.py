@@ -83,8 +83,12 @@ def prepare_score_prompt_content(
     shap_details_str = "\n".join(shap_details)
     relevant_features = get_relevant_features(shap_values, top_n=4)
 
+    features_payload = dict(features.model_dump() if hasattr(features, "model_dump") else features)
+    if features_payload.get("days_since_last_login") == 999:
+        features_payload["days_since_last_login"] = "no login recorded in the last 30 days"
+
     prompt_content = {
-        "features": features.model_dump() if hasattr(features, "model_dump") else features,
+        "features": features_payload,
         "calculated_health_score": score,
         "calculated_churn_probability": prob,
         "shap_values_sorted": shap_details,

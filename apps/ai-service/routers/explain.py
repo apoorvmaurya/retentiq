@@ -1,7 +1,8 @@
+import asyncio
 import json
 import logging
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query
 
 from feature_engine import compute_features, resolve_uuid
 from prompts import get_explanation_system_prompt, get_relevant_features
@@ -19,16 +20,16 @@ router = APIRouter(tags=["Explainability"])
 
 
 @router.post("/explain/{customer_id}")
-async def explain_customer_post(customer_id: str):
-    return await explain_customer(customer_id)
+async def explain_customer_post(customer_id: str, org_id: str | None = Query(default=None)):
+    return await explain_customer(customer_id, org_id=org_id)
 
 
 @router.get("/explain/{customer_id}")
-async def explain_customer_get(customer_id: str):
-    return await explain_customer(customer_id)
+async def explain_customer_get(customer_id: str, org_id: str | None = Query(default=None)):
+    return await explain_customer(customer_id, org_id=org_id)
 
 
-async def explain_customer(customer_id: str):
+async def explain_customer(customer_id: str, org_id: str | None = None):
     supabase_client = get_supabase_client()
     groq_client = get_groq_client()
     if not supabase_client:
@@ -37,15 +38,15 @@ async def explain_customer(customer_id: str):
     db_cust_id = resolve_uuid(customer_id, "customer")
 
     try:
-        # Fetch latest health score from Supabase
-        score_res = (
+        # Fetch latest health score from Supabase (scoped by org_id when supplied)
+        query = (
             supabase_client.table("health_scores")
             .select("score, top_risk_factors, recommended_action, org_id, risk_tier")
             .eq("customer_id", db_cust_id)
-            .order("scored_at", desc=True)
-            .limit(1)
-            .execute()
         )
+        if org_id:
+            query = query.eq("org_id", resolve_uuid(org_id, "org"))
+        score_res = await asyncio.to_thread(query.order("scored_at", desc=True).limit(1).execute)
 
         score_data = score_res.data
         if not score_data:
@@ -57,12 +58,12 @@ async def explain_customer(customer_id: str):
         org_id = score_data[0].get("org_id")
         risk_tier = score_data[0].get("risk_tier", "medium")
 
-        # Compute fresh features and SHAP values
+        # Compute fresh features and SHAP values off the event loop
         features_dict = {}
         relevant_features = []
         try:
-            features_dict = compute_features(customer_id, org_id, supabase_client)
-            shap_values = classifier.get_shap_values(features_dict)
+            features_dict = await asyncio.to_thread(compute_features, customer_id, org_id, supabase_client)
+            shap_values = await asyncio.to_thread(classifier.get_shap_values, features_dict)
             relevant_features = get_relevant_features(shap_values, top_n=4)
             shap_items = sorted(shap_values.items(), key=lambda item: item[1], reverse=True)
             shap_details = []
@@ -85,10 +86,14 @@ async def explain_customer(customer_id: str):
             explanation = f"The customer's health score has settled at {latest_score}/100, indicating a {risk_tier} risk tier. The primary churn drivers are {factors_str}. Immediate intervention is recommended: {recommended_action}"
             return {"explanation": explanation, "model": "rule-based-fallback"}
 
+        prompt_features = dict(features_dict)
+        if prompt_features.get("days_since_last_login") == 999:
+            prompt_features["days_since_last_login"] = "no login recorded in the last 30 days"
+
         prompt = f"""
         Analyze this customer health telemetry:
         - Health Score: {latest_score}/100
-        - Raw Telemetry Features: {json.dumps(features_dict)}
+        - Raw Telemetry Features: {json.dumps(prompt_features)}
         - Mathematically Computed Risk Drivers (SHAP values, sorted from highest risk contributor):
         {shap_details_str}
 
@@ -149,7 +154,7 @@ async def explain_customer(customer_id: str):
                     supabase_client.table("groq_usage").insert(
                         {
                             "org_id": org_id,
-                            "endpoint": f"/explain/{customer_id}",
+                            "endpoint": "/explain/:id",
                             "tokens_used": total_tokens,
                             "model": settings.MODEL_ID,
                             "cost_usd": round(cost, 6),

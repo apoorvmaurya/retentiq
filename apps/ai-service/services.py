@@ -23,8 +23,16 @@ class Settings:
 
 settings = Settings()
 
-# In-memory jobs tracking
-jobs = {}
+# In-memory jobs tracking (bounded TTL + max size to avoid unbounded growth on 512MB instances)
+MAX_TRACKED_JOBS = 200
+jobs: dict[str, dict] = {}
+
+
+def prune_jobs(max_items: int = MAX_TRACKED_JOBS) -> None:
+    while len(jobs) > max_items:
+        oldest_key = next(iter(jobs))
+        jobs.pop(oldest_key, None)
+
 
 MODEL_PRICING_PER_1M: dict[str, tuple[float, float]] = {
     "openai/gpt-oss-20b": (0.075, 0.30),
@@ -43,7 +51,8 @@ GROQ_API_KEY = os.getenv("GROQ_API_KEY")
 groq_client: AsyncGroq | None = None
 if GROQ_API_KEY and not GROQ_API_KEY.startswith("your-"):
     try:
-        groq_client = AsyncGroq(api_key=GROQ_API_KEY, timeout=15.0, max_retries=0)
+        # Keep worst-case retry budget (~17s) well below Express proxy's 45s timeout
+        groq_client = AsyncGroq(api_key=GROQ_API_KEY, timeout=8.0, max_retries=0)
         logger.info("✓ Async Groq Client initialized successfully")
     except Exception as e:
         logger.error(f"Failed to initialize Groq client: {e}")
@@ -64,7 +73,8 @@ if database_url and (database_url.startswith("postgresql://") or database_url.st
 
 if not supabase_client:
     supabase_url = os.getenv("SUPABASE_URL") or os.getenv("NEXT_PUBLIC_SUPABASE_URL") or ""
-    supabase_service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or os.getenv("SUPABASE_ANON_KEY") or ""
+    # Never fall back to SUPABASE_ANON_KEY (anon has no data-plane access under hardened RLS)
+    supabase_service_key = os.getenv("SUPABASE_SERVICE_ROLE_KEY") or ""
     if supabase_url and supabase_service_key:
         try:
             supabase_client = create_client(supabase_url, supabase_service_key)
@@ -92,20 +102,21 @@ def set_supabase_client(client):
 
 
 async def call_groq_with_retry(func, *args, **kwargs):
-    backoffs = [1.0, 2.0, 4.0]
-    for attempt in range(3):
+    # Max 2 attempts + 1s backoff with 8s client timeout (~17s worst case < Express 45s timeout)
+    backoffs = [1.0]
+    for attempt in range(2):
         try:
             return await func(*args, **kwargs)
         except (RateLimitError, APIConnectionError) as e:
-            logger.warning(f"GROQ transient error (attempt {attempt + 1}/3): {e}")
-            if attempt < 2:
+            logger.warning(f"GROQ transient error (attempt {attempt + 1}/2): {e}")
+            if attempt < 1:
                 await asyncio.sleep(backoffs[attempt])
             else:
                 raise e
         except APIStatusError as e:
             if e.status_code in (429, 503):
-                logger.warning(f"GROQ status error {e.status_code} (attempt {attempt + 1}/3): {e}")
-                if attempt < 2:
+                logger.warning(f"GROQ status error {e.status_code} (attempt {attempt + 1}/2): {e}")
+                if attempt < 1:
                     await asyncio.sleep(backoffs[attempt])
                 else:
                     raise e
@@ -193,6 +204,7 @@ async def save_health_score_and_usage(
     cost: float,
     endpoint: str,
     model_used: str | None = None,
+    persist_score: bool = True,
 ):
     client = get_supabase_client()
     if not client:
@@ -202,49 +214,36 @@ async def save_health_score_and_usage(
     db_cust_id = resolve_uuid(customer_id, "customer")
     db_org_id = resolve_uuid(org_id, "org")
 
-    # 1. Auto-create organization if missing
+    # Never auto-create dummy organizations or customers from scoring requests.
+    # Verify customer belongs to org before persisting.
     try:
-        org_res = client.table("organizations").select("id").eq("id", db_org_id).execute()
-        if not org_res.data:
-            client.table("organizations").insert(
-                {"id": db_org_id, "name": org_id, "slug": f"slug-{org_id}-{db_org_id[:8]}"}
-            ).execute()
-    except Exception as e:
-        logger.warning(f"Failed to auto-create organization {db_org_id}: {e}")
-
-    # 2. Auto-create customer if missing
-    try:
-        cust_res = client.table("customers").select("id").eq("id", db_cust_id).execute()
+        cust_res = (
+            client.table("customers").select("id").eq("id", db_cust_id).eq("org_id", db_org_id).limit(1).execute()
+        )
         if not cust_res.data:
-            client.table("customers").insert(
+            logger.warning(f"Skipping score persistence: customer {db_cust_id} not found in org {db_org_id}.")
+            return
+    except Exception as e:
+        logger.error(f"Failed verifying customer {db_cust_id} in org {db_org_id}: {e}")
+        return
+
+    # Persist health_score (skipped when Express caller handles persistence)
+    if persist_score:
+        try:
+            client.table("health_scores").insert(
                 {
-                    "id": db_cust_id,
+                    "customer_id": db_cust_id,
                     "org_id": db_org_id,
-                    "name": f"Customer-{customer_id}",
-                    "email": f"{customer_id}@example.com",
-                    "company": f"Company-{customer_id}",
-                    "plan_tier": "starter",
+                    "score": validated.health_score,
+                    "churn_probability": validated.churn_probability,
+                    "risk_tier": validated.risk_tier,
+                    "top_risk_factors": validated.top_risk_factors,
+                    "recommended_action": validated.recommended_action,
+                    "confidence": validated.confidence,
                 }
             ).execute()
-    except Exception as e:
-        logger.warning(f"Failed to auto-create customer {db_cust_id}: {e}")
-
-    # 3. Save to health_scores
-    try:
-        client.table("health_scores").insert(
-            {
-                "customer_id": db_cust_id,
-                "org_id": db_org_id,
-                "score": validated.health_score,
-                "churn_probability": validated.churn_probability,
-                "risk_tier": validated.risk_tier,
-                "top_risk_factors": validated.top_risk_factors,
-                "recommended_action": validated.recommended_action,
-                "confidence": validated.confidence,
-            }
-        ).execute()
-    except Exception as e:
-        logger.error(f"Failed to persist health_score for {db_cust_id}: {e}")
+        except Exception as e:
+            logger.error(f"Failed to persist health_score for {db_cust_id}: {e}")
 
     # 4. Save to groq_usage
     try:

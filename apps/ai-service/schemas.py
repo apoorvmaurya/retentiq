@@ -21,6 +21,7 @@ class ScoreCustomerRequest(BaseModel):
     customer_id: str
     org_id: str
     features: FeatureDict | None = None
+    persist: bool = True
 
 
 class CustomerJobItem(BaseModel):

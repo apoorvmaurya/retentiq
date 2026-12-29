@@ -155,6 +155,20 @@ app.get('/health', publicLimiter, async (_req, res) => {
   });
 });
 
+/**
+ * GET /ready
+ * Readiness probe for orchestrators and load balancers.
+ */
+app.get('/ready', async (_req, res) => {
+  try {
+    await db.execute(sql`SELECT 1`);
+    res.status(200).json({ status: 'ready', db: 'ok' });
+  } catch (err) {
+    console.error('[ReadyCheck] DB ping failed:', err);
+    res.status(503).json({ status: 'not_ready', db: 'error' });
+  }
+});
+
 // Expose secure cron triggers for serverless environments (like Vercel)
 app.use('/cron', publicLimiter, cronRouter);
 
