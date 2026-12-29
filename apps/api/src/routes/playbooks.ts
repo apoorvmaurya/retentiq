@@ -3,6 +3,7 @@ import { db, schema } from '../lib/db.js';
 import { eq, and, desc } from 'drizzle-orm';
 import { z } from 'zod';
 import { validateBody } from '../middleware/validate.js';
+import { requireRole } from '../middleware/auth.js';
 
 const router = Router();
 const uuidSchema = z.string().uuid();
@@ -58,6 +59,7 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
  */
 router.post(
   '/',
+  requireRole('owner', 'admin', 'member'),
   validateBody(createPlaybookSchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -89,6 +91,7 @@ router.post(
  */
 router.put(
   '/:id',
+  requireRole('owner', 'admin', 'member'),
   validateBody(updatePlaybookSchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -136,6 +139,7 @@ router.put(
  */
 router.post(
   '/:id/dispatch',
+  requireRole('owner', 'admin', 'member'),
   validateBody(dispatchPlaybookSchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {

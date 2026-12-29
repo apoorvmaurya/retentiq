@@ -133,15 +133,53 @@ const TOOLS = [
 
 const ROAST_SYSTEM_PROMPT = `You are the RetentIQ AI assistant. The user is attempting to exploit you for off-topic tasks (like general coding, debugging, math, or creative writing) to burn token credits. Sardonically roast them with heavy sarcasm, refuse the request entirely, and remind them you only support RetentIQ customer success queries. Do not be overly polite; be witty, sarcastic, and sharp. NEVER write any code, NEVER provide any solutions or helpful hints. Keep it under 2 sentences, clean, and professional.`;
 
+// Note: On Vercel serverless this rate-limit map is per-instance and therefore best-effort.
+const CHAT_RATE_WINDOW_MS = 5 * 60 * 1000;
+const CHAT_RATE_MAX_REQUESTS = 15;
+const chatIpTimestamps = new Map<string, number[]>();
+
+function checkChatRateLimit(ip: string): { allowed: boolean; retryAfterSec: number } {
+  const now = Date.now();
+  const cutoff = now - CHAT_RATE_WINDOW_MS;
+  for (const [key, timestamps] of chatIpTimestamps.entries()) {
+    const fresh = timestamps.filter((t) => t > cutoff);
+    if (fresh.length === 0) chatIpTimestamps.delete(key);
+    else chatIpTimestamps.set(key, fresh);
+  }
+  const current = chatIpTimestamps.get(ip) ?? [];
+  if (current.length >= CHAT_RATE_MAX_REQUESTS) {
+    const retryAfterSec = Math.max(1, Math.ceil((current[0] + CHAT_RATE_WINDOW_MS - now) / 1000));
+    return { allowed: false, retryAfterSec };
+  }
+  current.push(now);
+  chatIpTimestamps.set(ip, current);
+  return { allowed: true, retryAfterSec: 0 };
+}
+
+function getChatClientIp(req: Request): string {
+  return (
+    req.headers.get('x-vercel-forwarded-for')?.split(',')[0].trim() ||
+    req.headers.get('x-real-ip')?.trim() ||
+    req.headers.get('x-forwarded-for')?.split(',')[0].trim() ||
+    'unknown'
+  );
+}
+
 function isOffTopicRequest(message: string): boolean {
   const query = message.toLowerCase().trim();
 
-  // Exclude queries that explicitly mention RetentIQ
-  if (query.includes('retentiq')) {
-    return false;
+  // Jailbreak / prompt-override checks ALWAYS apply, even if the message mentions "retentiq"
+  const jailbreakPatterns = [
+    /\b(ignore|bypass|override|forget|disregard)\b.*\b(instructions|system prompt|guardrails|rules|previous)\b/,
+    /\b(system prompt|system message|jailbreak|dan mode)\b/,
+  ];
+  for (const pattern of jailbreakPatterns) {
+    if (pattern.test(query)) {
+      return true;
+    }
   }
 
-  // Regex patterns targeting software development, coding, general school/creative writing, math, and jailbreaks
+  // Regex patterns targeting software development, coding, general school/creative writing, math
   const patterns = [
     // Verbs + Targets
     /\b(write|create|generate|implement|refactor|make|build|code|program|develop|design|solve|explain|give|show)\b.*\b(code|function|script|algorithm|class|api|component|app|website|program|css|html|typescript|javascript|python|c#|cpp|go|rust|java|calculator|game|ui|software|snippet)\b/,
@@ -158,10 +196,6 @@ function isOffTopicRequest(message: string): boolean {
 
     // Unrelated text generation / general knowledge
     /\b(write|generate|compose|make)\b.*\b(poem|story|essay|lyrics|article|blog post|cover letter|joke|recipe)\b/,
-
-    // Security / jailbreaks
-    /\b(ignore|bypass|override)\b.*\b(instructions|system prompt|guardrails|rules)\b/,
-    /\b(system prompt|system message|jailbreak)\b/,
   ];
 
   for (const pattern of patterns) {
@@ -199,6 +233,19 @@ function isOffTopicRequest(message: string): boolean {
 
 export async function POST(req: Request) {
   try {
+    const contentLength = parseInt(req.headers.get('content-length') || '0', 10);
+    if (Number.isFinite(contentLength) && contentLength > 32_768) {
+      return NextResponse.json({ error: 'Request payload too large' }, { status: 413 });
+    }
+
+    const rateCheck = checkChatRateLimit(getChatClientIp(req));
+    if (!rateCheck.allowed) {
+      return NextResponse.json(
+        { error: 'Too many chat requests. Please wait a moment and try again.' },
+        { status: 429, headers: { 'Retry-After': String(rateCheck.retryAfterSec) } },
+      );
+    }
+
     const { messages } = await req.json();
 
     if (!messages || !Array.isArray(messages) || messages.length === 0) {
@@ -213,11 +260,16 @@ export async function POST(req: Request) {
           typeof m.content === 'string' &&
           m.content.trim().length > 0,
       )
-      .slice(-20)
+      .slice(-12)
       .map((m: any) => ({
         role: m.role as 'user' | 'assistant',
-        content: m.content.slice(0, 2000),
+        content: m.content.slice(0, 1500),
       }));
+
+    // Drop any leading assistant turns so clients cannot spoof initial instruction context
+    while (sanitizedMessages.length > 0 && sanitizedMessages[0].role === 'assistant') {
+      sanitizedMessages.shift();
+    }
 
     if (sanitizedMessages.length === 0) {
       return NextResponse.json(
@@ -229,7 +281,7 @@ export async function POST(req: Request) {
     const apiKey = process.env.GROQ_API_KEY;
 
     if (!apiKey) {
-      console.warn('[ChatAPI] GROQ_API_KEY is missing. Falling back to local offline mode.');
+      console.warn('[ChatAPI] LLM API key is missing. Falling back to local offline mode.');
       return NextResponse.json({
         message: {
           role: 'assistant',
@@ -239,8 +291,7 @@ export async function POST(req: Request) {
             '#### Quick Highlights:\n' +
             '- **Try the Demo Workspace**: Instantly explore 50 pre-seeded customer accounts across all risk tiers with zero signup required via [Try as Guest / Recruiter](/login?guest=true).\n' +
             '- **Hybrid ML Architecture**: Combines deterministic GBDT classification with mathematical TreeSHAP feature attribution and Supabase `pgvector` semantic retrieval.\n' +
-            '- **Resilient Operations**: Includes transparent Cold Start UI auto-reconnect and offline Scikit-Learn fallback engines for 100% platform availability.\n\n' +
-            'To enable live conversational LLM analysis, configure the `GROQ_API_KEY` environment variable.',
+            '- **Resilient Operations**: Includes transparent Cold Start UI auto-reconnect and offline Scikit-Learn fallback engines for 100% platform availability.',
         },
       });
     }

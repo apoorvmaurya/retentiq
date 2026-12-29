@@ -3,6 +3,7 @@ import { db, schema } from '../lib/db.js';
 import { eq, desc, asc, and, or, ilike, sql, count } from 'drizzle-orm';
 import { z } from 'zod';
 import { validateBody } from '../middleware/validate.js';
+import { requireRole } from '../middleware/auth.js';
 import { getAiServiceHeaders, getAiServiceUrl } from '../lib/aiService.js';
 
 const router = Router();
@@ -214,6 +215,7 @@ const notesSchema = z.object({
 
 router.put(
   '/:id/notes',
+  requireRole('owner', 'admin', 'member'),
   validateBody(notesSchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -261,6 +263,7 @@ const dispatchAiPlaybookSchema = z.object({
  */
 router.post(
   '/:id/dispatch-ai-playbook',
+  requireRole('owner', 'admin', 'member'),
   validateBody(dispatchAiPlaybookSchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -383,24 +386,32 @@ async function proxyCustomerAiRequest(
  * POST /api/customers/:id/explain
  * Authenticated, org-scoped proxy to the internal AI service explain endpoint.
  */
-router.post('/:id/explain', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    await proxyCustomerAiRequest(req, res, 'explain');
-  } catch (err) {
-    next(err);
-  }
-});
+router.post(
+  '/:id/explain',
+  requireRole('owner', 'admin', 'member'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      await proxyCustomerAiRequest(req, res, 'explain');
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 /**
  * POST /api/customers/:id/playbook
  * Authenticated, org-scoped proxy to the internal AI service playbook endpoint.
  */
-router.post('/:id/playbook', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    await proxyCustomerAiRequest(req, res, 'playbook');
-  } catch (err) {
-    next(err);
-  }
-});
+router.post(
+  '/:id/playbook',
+  requireRole('owner', 'admin', 'member'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      await proxyCustomerAiRequest(req, res, 'playbook');
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 export default router;

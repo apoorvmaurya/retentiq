@@ -21,11 +21,19 @@ interface InitSeedResult {
 let inFlightSeedPromise: Promise<InitSeedResult> | null = null;
 
 function getClientIp(request: NextRequest): string {
+  const vercelIp = request.headers.get('x-vercel-forwarded-for');
+  if (vercelIp) {
+    return vercelIp.split(',')[0].trim();
+  }
+  const realIp = request.headers.get('x-real-ip')?.trim();
+  if (realIp) {
+    return realIp;
+  }
   const forwarded = request.headers.get('x-forwarded-for');
   if (forwarded) {
     return forwarded.split(',')[0].trim();
   }
-  return request.headers.get('x-real-ip')?.trim() || 'unknown';
+  return 'unknown';
 }
 
 function checkRateLimit(ip: string): { allowed: boolean; retryAfterSec: number } {
@@ -136,7 +144,7 @@ export async function POST(request: NextRequest) {
           success: false,
           error: paused
             ? 'Database is currently paused or inactive. Please retry in a few moments.'
-            : `Failed to authenticate guest session: ${signInError.message}`,
+            : 'Unable to authenticate guest demo session. Please retry shortly.',
           code: paused ? 'DB_PAUSED' : 'AUTH_SIGN_IN_FAILED',
         },
         { status: paused ? 503 : 500 },
@@ -159,7 +167,7 @@ export async function POST(request: NextRequest) {
         success: false,
         error: paused
           ? 'Database is currently paused or inactive. Please retry in a few moments.'
-          : msg || 'Internal error setting up guest session',
+          : 'Unable to initialize guest demo session. Please retry shortly.',
         code: paused ? 'DB_PAUSED' : 'INTERNAL_ERROR',
       },
       { status: 503 },

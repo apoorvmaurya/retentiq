@@ -3,6 +3,7 @@ import { db, schema } from '../lib/db.js';
 import { eq, and } from 'drizzle-orm';
 import { z } from 'zod';
 import { validateBody } from '../middleware/validate.js';
+import { requireRole } from '../middleware/auth.js';
 
 const router = Router();
 
@@ -71,6 +72,7 @@ router.get('/score-weights', async (req: Request, res: Response, next: NextFunct
  */
 router.post(
   '/score-weights',
+  requireRole('owner', 'admin'),
   validateBody(scoreWeightsSchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -181,6 +183,7 @@ router.get('/email-templates', async (req: Request, res: Response, next: NextFun
  */
 router.post(
   '/email-templates',
+  requireRole('owner', 'admin'),
   validateBody(emailTemplateSchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {

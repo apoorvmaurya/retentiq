@@ -91,6 +91,11 @@ export async function verifySupabaseJWT(
         }
       } catch (err) {
         console.error('[Auth] Token verification / profile query failed:', err);
+        res.status(503).json({
+          error: 'Authentication service temporarily unavailable',
+          code: 'AUTH_UNAVAILABLE',
+        });
+        return;
       }
     } else {
       console.warn('[Auth] Supabase URL or service key is not configured.');
@@ -112,6 +117,7 @@ export async function verifySupabaseJWT(
           id: '07898715-c17c-4e76-9d0a-35acb50be73e',
           org_id: orgs[0].id,
           email: 'test_confirmed_user@retentiq.com',
+          role: 'owner',
         };
         next();
         return;
@@ -122,4 +128,24 @@ export async function verifySupabaseJWT(
   }
 
   res.status(401).json({ error: 'Authentication required', code: 'AUTH_REQUIRED' });
+}
+
+export type UserRole = 'owner' | 'admin' | 'member' | 'viewer';
+
+/**
+ * Enforces role-based access control on authenticated API routes.
+ * Denies access when req.user or req.user.role is missing or not in allowedRoles.
+ */
+export function requireRole(...allowedRoles: UserRole[]) {
+  return (req: Request, res: Response, next: NextFunction): void => {
+    const role = req.user?.role;
+    if (!role || !allowedRoles.includes(role)) {
+      res.status(403).json({
+        error: 'You do not have permission to perform this action',
+        code: 'FORBIDDEN',
+      });
+      return;
+    }
+    next();
+  };
 }

@@ -2,6 +2,7 @@ import { Router, Request, Response, NextFunction } from 'express';
 import { db, schema } from '../lib/db.js';
 import { eq, desc, and } from 'drizzle-orm';
 import { z } from 'zod';
+import { requireRole } from '../middleware/auth.js';
 
 const router = Router();
 const uuidSchema = z.string().uuid();
@@ -92,31 +93,35 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
  * PUT /api/alerts/:id/resolve
  * Resolve an alert: set resolved_at = now, acknowledged = true.
  */
-router.put('/:id/resolve', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const id = req.params.id as string;
-    if (!uuidSchema.safeParse(id).success) {
-      res.status(400).json({ error: 'Invalid alert ID format', code: 'INVALID_ID' });
-      return;
+router.put(
+  '/:id/resolve',
+  requireRole('owner', 'admin', 'member'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = req.params.id as string;
+      if (!uuidSchema.safeParse(id).success) {
+        res.status(400).json({ error: 'Invalid alert ID format', code: 'INVALID_ID' });
+        return;
+      }
+      const orgId = req.user!.org_id;
+
+      const updated = await db
+        .update(schema.alerts)
+        .set({ acknowledged: true, resolvedAt: new Date() })
+        .where(and(eq(schema.alerts.id, id), eq(schema.alerts.orgId, orgId)))
+        .returning();
+
+      if (updated.length === 0) {
+        res.status(404).json({ error: 'Alert not found', code: 'NOT_FOUND' });
+        return;
+      }
+
+      res.json({ success: true, alert: updated[0] });
+    } catch (err) {
+      next(err);
     }
-    const orgId = req.user!.org_id;
-
-    const updated = await db
-      .update(schema.alerts)
-      .set({ acknowledged: true, resolvedAt: new Date() })
-      .where(and(eq(schema.alerts.id, id), eq(schema.alerts.orgId, orgId)))
-      .returning();
-
-    if (updated.length === 0) {
-      res.status(404).json({ error: 'Alert not found', code: 'NOT_FOUND' });
-      return;
-    }
-
-    res.json({ success: true, alert: updated[0] });
-  } catch (err) {
-    next(err);
-  }
-});
+  },
+);
 
 /**
  * GET /api/alerts/config
@@ -164,6 +169,7 @@ const alertConfigSchema = z.object({
  */
 router.post(
   '/config',
+  requireRole('owner', 'admin'),
   validateBody(alertConfigSchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
