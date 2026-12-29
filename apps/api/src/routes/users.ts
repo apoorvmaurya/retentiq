@@ -167,7 +167,18 @@ const transporter = nodemailer.createTransport(transportOptions);
 router.get('/invites', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const orgId = req.user!.org_id;
-    const list = await db.select().from(schema.invites).where(eq(schema.invites.orgId, orgId));
+    const list = await db
+      .select({
+        id: schema.invites.id,
+        orgId: schema.invites.orgId,
+        email: schema.invites.email,
+        role: schema.invites.role,
+        status: schema.invites.status,
+        expiresAt: schema.invites.expiresAt,
+        createdAt: schema.invites.createdAt,
+      })
+      .from(schema.invites)
+      .where(eq(schema.invites.orgId, orgId));
     res.json(list);
   } catch (err) {
     next(err);
@@ -189,6 +200,14 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const orgId = req.user!.org_id;
+      const callerRole = req.user!.role;
+      if (callerRole !== 'owner' && callerRole !== 'admin') {
+        res.status(403).json({
+          error: 'Only workspace owners and administrators can send invitations',
+          code: 'FORBIDDEN',
+        });
+        return;
+      }
       const { email, role } = req.body;
 
       // Check if user already exists
@@ -269,7 +288,9 @@ router.post(
         console.error('[Invites] Failed to send email invite:', mailErr.message);
       }
 
-      res.status(201).json(newInvite);
+      const { token: _inviteToken, ...safeInvite } = newInvite;
+      void _inviteToken;
+      res.status(201).json(safeInvite);
     } catch (err) {
       next(err);
     }
@@ -409,15 +430,29 @@ router.delete('/members/:id', async (req: Request, res: Response, next: NextFunc
       return;
     }
 
-    const deleted = await db
-      .delete(schema.users)
+    const target = await db
+      .select({ id: schema.users.id, role: schema.users.role })
+      .from(schema.users)
       .where(and(eq(schema.users.id, id as string), eq(schema.users.orgId, orgId)))
-      .returning();
+      .limit(1)
+      .then((rows) => rows[0]);
 
-    if (deleted.length === 0) {
+    if (!target) {
       res.status(404).json({ error: 'Member not found', code: 'NOT_FOUND' });
       return;
     }
+
+    if (callerRole === 'admin' && target.role === 'owner') {
+      res.status(403).json({
+        error: 'Administrators cannot remove a workspace owner',
+        code: 'FORBIDDEN',
+      });
+      return;
+    }
+
+    await db
+      .delete(schema.users)
+      .where(and(eq(schema.users.id, id as string), eq(schema.users.orgId, orgId)));
 
     res.json({ success: true, message: 'Member removed successfully' });
   } catch (err) {

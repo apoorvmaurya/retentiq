@@ -28,6 +28,20 @@ export async function completeOnboarding(data: OnboardingData) {
     // Initialize the Admin client to bypass RLS during setup
     const adminSupabase = await createAdminClient();
 
+    // Prevent onboarding re-entry from reassigning existing members/viewers as owner of a new org
+    const { data: existingProfile } = await adminSupabase
+      .from('users')
+      .select('id, onboarding_complete')
+      .eq('id', user.id)
+      .maybeSingle();
+
+    if (existingProfile?.onboarding_complete) {
+      return {
+        success: false,
+        error: 'Onboarding has already been completed for this account.',
+      };
+    }
+
     // 1. Generate unique slug from organization name
     const baseSlug = data.orgName
       .toLowerCase()
