@@ -58,10 +58,17 @@ router.post(
 
         // Trigger a background bulk rescore for the affected customers
         const affectedCustomerIds = Array.from(new Set(validEvents.map((e: any) => e.customerId)));
-        const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+        const aiServiceUrl = (process.env.AI_SERVICE_URL || 'http://localhost:8000').replace(
+          /\/+$/,
+          '',
+        );
+        const aiHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (process.env.AI_INTERNAL_KEY) {
+          aiHeaders['X-Internal-API-Key'] = process.env.AI_INTERNAL_KEY;
+        }
         fetch(`${aiServiceUrl}/score/bulk`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: aiHeaders,
           body: JSON.stringify({
             customers: affectedCustomerIds.map((cid) => ({
               customer_id: cid,

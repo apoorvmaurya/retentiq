@@ -76,9 +76,13 @@ router.post(
         org_id: orgId,
       }));
 
-      const response = await fetch(`${aiServiceUrl}/score/bulk`, {
+      const aiHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (process.env.AI_INTERNAL_KEY) {
+        aiHeaders['X-Internal-API-Key'] = process.env.AI_INTERNAL_KEY;
+      }
+      const response = await fetch(`${aiServiceUrl.replace(/\/+$/, '')}/score/bulk`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: aiHeaders,
         body: JSON.stringify({ customers: customersPayload }),
         signal: AbortSignal.timeout(15000),
       });

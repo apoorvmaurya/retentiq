@@ -3,6 +3,7 @@ import { db, schema } from '../lib/db.js';
 import { eq, desc, asc, and, or, ilike, sql, count } from 'drizzle-orm';
 import { z } from 'zod';
 import { validateBody } from '../middleware/validate.js';
+import { getAiServiceHeaders, getAiServiceUrl } from '../lib/aiService.js';
 
 const router = Router();
 const uuidSchema = z.string().uuid();
@@ -326,5 +327,80 @@ router.post(
     }
   },
 );
+
+async function proxyCustomerAiRequest(
+  req: Request,
+  res: Response,
+  action: 'explain' | 'playbook',
+): Promise<void> {
+  const id = req.params.id as string;
+  if (!uuidSchema.safeParse(id).success) {
+    res.status(400).json({ error: 'Invalid customer ID format', code: 'INVALID_ID' });
+    return;
+  }
+
+  const orgId = req.user!.org_id;
+  const customer = await db
+    .select({ id: schema.customers.id })
+    .from(schema.customers)
+    .where(and(eq(schema.customers.id, id), eq(schema.customers.orgId, orgId)))
+    .limit(1);
+
+  if (customer.length === 0) {
+    res.status(404).json({ error: 'Customer not found', code: 'NOT_FOUND' });
+    return;
+  }
+
+  const aiServiceUrl = getAiServiceUrl();
+  try {
+    const aiRes = await fetch(`${aiServiceUrl}/${action}/${id}`, {
+      method: 'POST',
+      headers: getAiServiceHeaders(false),
+      signal: AbortSignal.timeout(45000),
+    });
+
+    if (!aiRes.ok) {
+      console.error(`[CustomersRoute] AI service ${action} returned status ${aiRes.status}`);
+      res.status(503).json({
+        error: 'AI service is temporarily unavailable. Please retry in a moment.',
+        code: 'AI_UNAVAILABLE',
+      });
+      return;
+    }
+
+    const payload = await aiRes.json();
+    res.json(payload);
+  } catch (err) {
+    console.error(`[CustomersRoute] AI service ${action} request failed:`, err);
+    res.status(503).json({
+      error: 'AI service is temporarily unavailable. Please retry in a moment.',
+      code: 'AI_UNAVAILABLE',
+    });
+  }
+}
+
+/**
+ * POST /api/customers/:id/explain
+ * Authenticated, org-scoped proxy to the internal AI service explain endpoint.
+ */
+router.post('/:id/explain', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    await proxyCustomerAiRequest(req, res, 'explain');
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * POST /api/customers/:id/playbook
+ * Authenticated, org-scoped proxy to the internal AI service playbook endpoint.
+ */
+router.post('/:id/playbook', async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    await proxyCustomerAiRequest(req, res, 'playbook');
+  } catch (err) {
+    next(err);
+  }
+});
 
 export default router;

@@ -201,12 +201,19 @@ export async function computeAndTriggerRescore(customerId: string, orgId: string
   try {
     const features = await computeFeatures(customerId, orgId);
 
-    const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+    const aiServiceUrl = (process.env.AI_SERVICE_URL || 'http://localhost:8000').replace(
+      /\/+$/,
+      '',
+    );
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (process.env.AI_INTERNAL_KEY) {
+      headers['X-Internal-API-Key'] = process.env.AI_INTERNAL_KEY;
+    }
     console.log(`[FeatureEngine] Requesting score for customer ${customerId} from ${aiServiceUrl}`);
 
     const res = await fetch(`${aiServiceUrl}/score/customer`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers,
       body: JSON.stringify({
         customer_id: customerId,
         org_id: orgId,

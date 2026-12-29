@@ -259,12 +259,12 @@ python main.py
 
 ### Service Map
 
-| Service                       |  Port  | Endpoint                     |
-| :---------------------------- | :----: | :--------------------------- |
-| **Web Frontend (Next.js 16)** | `3000` | `http://localhost:3000`      |
-| **API Server (Express)**      | `4000` | `http://localhost:4000/api`  |
-| **AI Microservice (FastAPI)** | `8000` | `http://localhost:8000`      |
-| **Interactive OpenAPI Docs**  | `8000` | `http://localhost:8000/docs` |
+| Service                       |  Port  | Endpoint                                                |
+| :---------------------------- | :----: | :------------------------------------------------------ |
+| **Web Frontend (Next.js 16)** | `3000` | `http://localhost:3000`                                 |
+| **API Server (Express)**      | `4000` | `http://localhost:4000/api`                             |
+| **AI Microservice (FastAPI)** | `8000` | `http://localhost:8000`                                 |
+| **Interactive OpenAPI Docs**  | `8000` | Local-only (`ENABLE_DOCS=true`, disabled in production) |
 
 ---
 

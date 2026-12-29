@@ -1,10 +1,11 @@
 import asyncio
+import hmac
 import logging
 import os
 from contextlib import asynccontextmanager
 
 from dotenv import load_dotenv
-from fastapi import FastAPI
+from fastapi import Depends, FastAPI, Header, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 
 from routers import explain, legacy, playbook, scoring
@@ -23,6 +24,31 @@ load_dotenv(dotenv_path=os.path.join(os.path.dirname(__file__), "../../.env.loca
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger("ai-service")
 
+_PLACEHOLDER_MARKERS = ("your-", "placeholder", "changeme", "change-me", "replace-me")
+
+
+def _get_configured_internal_key() -> str:
+    key = (os.getenv("AI_INTERNAL_KEY") or "").strip()
+    lower = key.lower()
+    if not key or any(marker in lower for marker in _PLACEHOLDER_MARKERS):
+        raise RuntimeError(
+            "AI_INTERNAL_KEY is missing or set to a placeholder. "
+            "Set a strong random AI_INTERNAL_KEY environment variable before starting the AI service."
+        )
+    return key
+
+
+# Fail closed at module load so the service can never run unauthenticated.
+_get_configured_internal_key()
+
+
+def verify_internal_api_key(
+    x_internal_api_key: str | None = Header(default=None, alias="X-Internal-API-Key"),
+) -> None:
+    expected = _get_configured_internal_key()
+    if not x_internal_api_key or not hmac.compare_digest(x_internal_api_key, expected):
+        raise HTTPException(status_code=401, detail="Unauthorized: invalid or missing X-Internal-API-Key")
+
 
 async def background_startup_training():
     logger.info("Starting background scikit-learn classifier training...")
@@ -36,26 +62,33 @@ async def background_startup_training():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    _get_configured_internal_key()
     logger.info("Starting up RetentIQ AI microservice...")
     await select_best_model()
     asyncio.create_task(background_startup_training())
     yield
 
 
+enable_docs = os.getenv("ENABLE_DOCS", "false").lower() == "true"
+
 app = FastAPI(
     title="RetentIQ AI Churn Intelligence Service",
     description="Python FastAPI service interfacing with LightGBM and Groq for churn prediction",
     version="1.0.0",
     lifespan=lifespan,
+    docs_url="/docs" if enable_docs else None,
+    redoc_url="/redoc" if enable_docs else None,
+    openapi_url="/openapi.json" if enable_docs else None,
 )
 
-# Enable CORS
+# Restrict CORS to explicit origins from env (default empty = no browser origins allowed)
+allowed_origins = [origin.strip() for origin in os.getenv("ALLOWED_ORIGINS", "").split(",") if origin.strip()]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=allowed_origins,
+    allow_credentials=bool(allowed_origins),
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["Content-Type", "X-Internal-API-Key"],
 )
 
 
@@ -76,11 +109,12 @@ def read_root():
     }
 
 
-# Include modular routers
-app.include_router(scoring.router)
-app.include_router(explain.router)
-app.include_router(playbook.router)
-app.include_router(legacy.router)
+# Include modular routers behind internal API key authentication
+_auth_dependencies = [Depends(verify_internal_api_key)]
+app.include_router(scoring.router, dependencies=_auth_dependencies)
+app.include_router(explain.router, dependencies=_auth_dependencies)
+app.include_router(playbook.router, dependencies=_auth_dependencies)
+app.include_router(legacy.router, dependencies=_auth_dependencies)
 
 if __name__ == "__main__":
     import uvicorn

@@ -10,6 +10,7 @@ def client(mock_supabase_client, mock_groq_client):
     set_supabase_client(mock_supabase_client)
     set_groq_client(mock_groq_client)
     with TestClient(app) as c:
+        c.headers.update({"X-Internal-API-Key": "test-internal-key"})
         yield c
     set_supabase_client(None)
     set_groq_client(None)
@@ -28,6 +29,32 @@ def test_root_endpoint(client):
     data = res.json()
     assert data["status"] == "healthy"
     assert "groq_enabled" in data
+
+
+def test_docs_disabled_by_default(client):
+    assert client.get("/docs").status_code == 404
+    assert client.get("/openapi.json").status_code == 404
+    assert client.get("/redoc").status_code == 404
+
+
+def test_score_customer_requires_internal_api_key(mock_supabase_client, mock_groq_client, sample_feature_dict):
+    set_supabase_client(mock_supabase_client)
+    set_groq_client(mock_groq_client)
+    payload = {"customer_id": "cust-test-1", "org_id": "org-test-1", "features": sample_feature_dict.model_dump()}
+    try:
+        with TestClient(app) as unauth_client:
+            res_unauth = unauth_client.post("/score/customer", json=payload)
+            assert res_unauth.status_code == 401
+
+            res_auth = unauth_client.post(
+                "/score/customer",
+                json=payload,
+                headers={"X-Internal-API-Key": "test-internal-key"},
+            )
+            assert res_auth.status_code == 200
+    finally:
+        set_supabase_client(None)
+        set_groq_client(None)
 
 
 def test_score_customer_endpoint(client, sample_feature_dict):

@@ -113,10 +113,17 @@ router.post(
         .where(eq(schema.customers.orgId, orgId));
 
       if (customers.length > 0) {
-        const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+        const aiServiceUrl = (process.env.AI_SERVICE_URL || 'http://localhost:8000').replace(
+          /\/+$/,
+          '',
+        );
+        const aiHeaders: Record<string, string> = { 'Content-Type': 'application/json' };
+        if (process.env.AI_INTERNAL_KEY) {
+          aiHeaders['X-Internal-API-Key'] = process.env.AI_INTERNAL_KEY;
+        }
         fetch(`${aiServiceUrl}/score/bulk`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: aiHeaders,
           body: JSON.stringify({
             customers: customers.map((c) => ({
               customer_id: c.id,

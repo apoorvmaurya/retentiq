@@ -13,6 +13,8 @@ interface PlaybookDrawerProps {
   setPlaybookOpen: (open: boolean) => void;
   playbookLoading: boolean;
   playbookSteps: PlaybookStep[];
+  playbookUnavailable?: boolean;
+  onRetry?: () => void;
   onConfirm: () => void;
 }
 
@@ -21,6 +23,8 @@ export default function PlaybookDrawer({
   setPlaybookOpen,
   playbookLoading,
   playbookSteps,
+  playbookUnavailable = false,
+  onRetry,
   onConfirm,
 }: PlaybookDrawerProps) {
   return (
@@ -81,8 +85,21 @@ export default function PlaybookDrawer({
                   ))}
                 </div>
               ) : playbookSteps.length === 0 ? (
-                <div className="py-12 text-center text-slate-500 italic text-sm">
-                  Failed to generate playbook. Please try again.
+                <div className="py-12 text-center space-y-4">
+                  <p className="text-slate-400 italic text-sm">
+                    {playbookUnavailable
+                      ? 'The AI service is waking up or temporarily unavailable.'
+                      : 'Failed to generate playbook. Please try again.'}
+                  </p>
+                  {onRetry && (
+                    <button
+                      type="button"
+                      onClick={onRetry}
+                      className="btn-secondary text-xs px-4 py-2"
+                    >
+                      {playbookUnavailable ? 'Waking AI service, retry' : 'Retry'}
+                    </button>
+                  )}
                 </div>
               ) : (
                 <div className="space-y-6">

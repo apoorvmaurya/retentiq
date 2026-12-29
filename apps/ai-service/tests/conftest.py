@@ -4,6 +4,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+# Must be set before anything imports main (which fails closed if AI_INTERNAL_KEY is missing)
+os.environ.setdefault("AI_INTERNAL_KEY", "test-internal-key")
+
 # Add apps/ai-service directory to sys.path
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
