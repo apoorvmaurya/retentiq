@@ -56,6 +56,9 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
+      - name: Build Shared Package
+        run: pnpm --filter @retentiq/shared build
+
       - name: Run Web Unit Tests with Coverage Gate
         run: pnpm --filter @retentiq/web test:coverage
 
@@ -95,6 +98,9 @@ jobs:
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
+
+      - name: Build Shared Package
+        run: pnpm --filter @retentiq/shared build
 
       - name: Run API Unit Tests with Coverage Gate
         run: pnpm --filter @retentiq/api test:coverage

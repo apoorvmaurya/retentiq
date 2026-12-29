@@ -98,6 +98,13 @@ class PostgresTableQueryBuilder:
         self.order_desc = bool(desc)
         return self
 
+    @property
+    def order_by(self) -> str:
+        if not self.order_col:
+            return ""
+        direction = "DESC" if self.order_desc else "ASC"
+        return f"{self.order_col} {direction}"
+
     def limit(self, limit_num: int):
         self.limit_val = int(limit_num)
         return self

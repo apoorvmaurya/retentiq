@@ -19,7 +19,7 @@
     "supabase:start": "npx supabase start",
     "supabase:stop": "npx supabase stop",
     "supabase:status": "npx supabase status",
-    "typecheck": "pnpm --filter @retentiq/shared typecheck && pnpm --filter @retentiq/db typecheck && pnpm --filter @retentiq/api typecheck && pnpm --filter @retentiq/web typecheck",
+    "typecheck": "pnpm --filter @retentiq/shared build && pnpm --filter @retentiq/shared typecheck && pnpm --filter @retentiq/db typecheck && pnpm --filter @retentiq/api typecheck && pnpm --filter @retentiq/web typecheck",
     "lint": "eslint . --quiet",
     "format": "prettier --write \"**/*.{ts,tsx,json,md,yml,yaml}\"",
     "test": "pnpm test:web && pnpm test:api",
