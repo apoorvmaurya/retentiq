@@ -70,6 +70,13 @@ export const envSchema = z
         message: 'AI_INTERNAL_KEY is required in production',
       });
     }
+    if (data.NODE_ENV === 'production' && !data.ENCRYPTION_KEY?.trim()) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['ENCRYPTION_KEY'],
+        message: 'ENCRYPTION_KEY is required in production',
+      });
+    }
   });
 
 export function validateEnv() {

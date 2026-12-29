@@ -2,69 +2,117 @@ import { Router, Request, Response } from 'express';
 import { db, schema } from '../lib/db.js';
 import { eq, and } from 'drizzle-orm';
 import { computeAndTriggerRescore } from '../lib/featureEngine.js';
+import { decryptConfig } from '../lib/crypto.js';
+import { isValidUuid, timingSafeEqualStrings, verifyHmacSignature } from '../lib/security.js';
 
 const router = Router();
 
 const handleWebhook = async (req: Request, res: Response): Promise<void> => {
+  const paramOrgId = req.params.orgId as string | undefined;
+
+  if (!paramOrgId || !isValidUuid(paramOrgId)) {
+    res.status(400).json({ error: 'Valid organization ID is required in webhook path' });
+    return;
+  }
+
+  let webhookSecret = '';
+  try {
+    const integration = await db
+      .select()
+      .from(schema.integrations)
+      .where(
+        and(
+          eq(schema.integrations.orgId, paramOrgId),
+          eq(schema.integrations.provider, 'salesforce'),
+        ),
+      )
+      .limit(1)
+      .then((rows) => rows[0]);
+
+    if (integration?.config) {
+      const decrypted = decryptConfig(integration.config as Record<string, any>);
+      if (typeof decrypted.salesforceWebhookSecret === 'string') {
+        webhookSecret = decrypted.salesforceWebhookSecret.trim();
+      }
+    }
+  } catch (err) {
+    console.error('[Salesforce webhook] Error resolving integration config:', err);
+    res.status(503).json({ error: 'Webhook configuration unavailable' });
+    return;
+  }
+
+  if (process.env.NODE_ENV !== 'test') {
+    const sig = req.headers['x-salesforce-signature'];
+    const sharedSecret = req.headers['x-webhook-secret'];
+    const rawBody = (req as any).rawBody as Buffer | undefined;
+    const hasValidHmac =
+      typeof sig === 'string' &&
+      rawBody instanceof Buffer &&
+      rawBody.length > 0 &&
+      verifyHmacSignature(sig, webhookSecret, rawBody, 'sha256');
+    const hasValidSharedSecret =
+      typeof sharedSecret === 'string' &&
+      webhookSecret.length > 0 &&
+      timingSafeEqualStrings(sharedSecret, webhookSecret);
+
+    if (!webhookSecret || (!hasValidHmac && !hasValidSharedSecret)) {
+      res.status(401).json({ error: 'Invalid or missing webhook signature' });
+      return;
+    }
+  }
+
   const payload = req.body;
+  if (!payload || typeof payload !== 'object') {
+    res.status(400).json({ error: 'Invalid webhook payload' });
+    return;
+  }
+
   console.log('[Salesforce webhook] Received sync trigger');
 
   try {
-    const email = payload.email || payload.contact_email || '';
-    let customer = null;
+    const rawEmail = payload.email || payload.contact_email || '';
+    const email = typeof rawEmail === 'string' ? rawEmail.trim() : '';
 
-    const paramOrgId = req.params.orgId as string | undefined;
-    if (email) {
-      customer = await db
-        .select()
-        .from(schema.customers)
-        .where(
-          paramOrgId
-            ? and(eq(schema.customers.email, email), eq(schema.customers.orgId, paramOrgId))
-            : eq(schema.customers.email, email),
-        )
-        .limit(1)
-        .then((rows) => rows[0]);
-    }
+    let customer = email
+      ? await db
+          .select()
+          .from(schema.customers)
+          .where(and(eq(schema.customers.email, email), eq(schema.customers.orgId, paramOrgId)))
+          .limit(1)
+          .then((rows) => rows[0])
+      : undefined;
 
-    const orgId = paramOrgId || customer?.orgId;
-
-    if (!orgId) {
-      console.warn(
-        '[Salesforce webhook] Ignored event: could not resolve tenant organization (customer not found and no orgId in path).',
-      );
-      res.status(400).json({ error: 'Tenant organization could not be resolved.' });
-      return;
-    }
-
-    // Auto-create customer if they don't exist
     if (!customer) {
       if (!email) {
         res.status(400).json({ error: 'Customer email is required for auto-creation.' });
         return;
       }
 
-      // Check if organization exists
       const orgExists = await db
-        .select()
+        .select({ id: schema.organizations.id })
         .from(schema.organizations)
-        .where(eq(schema.organizations.id, orgId))
+        .where(eq(schema.organizations.id, paramOrgId))
         .limit(1)
         .then((rows) => rows[0]);
 
       if (!orgExists) {
-        console.warn(`[Salesforce webhook] Organization ${orgId} not found in DB.`);
         res.status(400).json({ error: 'Tenant organization not found.' });
         return;
       }
 
-      const name = payload.name || payload.firstName || email.split('@')[0];
-      const company = payload.company?.name || payload.company || `${name}'s Company`;
+      const name =
+        (typeof payload.name === 'string' && payload.name) ||
+        (typeof payload.firstName === 'string' && payload.firstName) ||
+        email.split('@')[0];
+      const company =
+        (typeof payload.company?.name === 'string' && payload.company.name) ||
+        (typeof payload.company === 'string' && payload.company) ||
+        `${name}'s Company`;
 
       const [newCustomer] = await db
         .insert(schema.customers)
         .values({
-          orgId,
+          orgId: paramOrgId,
           name,
           email,
           company,
@@ -74,22 +122,23 @@ const handleWebhook = async (req: Request, res: Response): Promise<void> => {
         .returning();
 
       customer = newCustomer;
-      console.log(`[Salesforce webhook] Auto-created customer ${customer.id} for email ${email}`);
     }
 
-    const nps = payload.nps ?? payload.nps_score ?? 8;
+    const parsedNps = Number(payload.nps ?? payload.nps_score ?? 8);
+    const npsScore = Number.isFinite(parsedNps) ? Math.max(0, Math.min(10, parsedNps)) : 8;
     const renewalDate =
-      payload.renewal_date || new Date(Date.now() + 50 * 24 * 60 * 60 * 1000).toISOString(); // 50 days from now
-    const dealStage = payload.deal_stage || 'Closed Won';
+      typeof payload.renewal_date === 'string'
+        ? payload.renewal_date
+        : new Date(Date.now() + 50 * 24 * 60 * 60 * 1000).toISOString();
+    const dealStage = typeof payload.deal_stage === 'string' ? payload.deal_stage : 'Closed Won';
 
-    // Insert CRM events
     await db.insert(schema.events).values({
       customerId: customer.id,
       orgId: customer.orgId,
       eventType: 'crm_sync',
       source: 'salesforce',
       payload: {
-        nps_score: Number(nps),
+        nps_score: npsScore,
         renewal_date: renewalDate,
         deal_stage: dealStage,
       },
@@ -97,9 +146,9 @@ const handleWebhook = async (req: Request, res: Response): Promise<void> => {
 
     await computeAndTriggerRescore(customer.id, customer.orgId);
     res.json({ success: true });
-  } catch (err: any) {
-    console.error('[Salesforce sync error]', err.message);
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    console.error('[Salesforce sync error]', err);
+    res.status(500).json({ error: 'Webhook processing failed' });
   }
 };
 

@@ -380,11 +380,12 @@ export async function handleCsvJob(
     }
   }
 
+  const rescoreCustomerIds = Array.from(new Set(validRows.map((r) => r.customer_id)));
   logger.info(
-    { jobId, uniqueCustomerCount: uniqueCustomerIds.length },
+    { jobId, uniqueCustomerCount: rescoreCustomerIds.length },
     `[IngestionWorker] Rescoring unique customers for job...`,
   );
-  for (const customerId of uniqueCustomerIds) {
+  for (const customerId of rescoreCustomerIds) {
     try {
       await computeAndTriggerRescore(customerId, orgId);
     } catch (err: unknown) {

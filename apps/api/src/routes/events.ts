@@ -6,6 +6,7 @@ import { z } from 'zod';
 const router = Router();
 
 import { validateBody } from '../middleware/validate.js';
+import { requireRole } from '../middleware/auth.js';
 
 const eventInputSchema = z.object({
   customer_id: z.string().uuid(),
@@ -26,6 +27,7 @@ const ingestSchema = z.object({
  */
 router.post(
   '/ingest',
+  requireRole('owner', 'admin', 'member'),
   validateBody(ingestSchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {

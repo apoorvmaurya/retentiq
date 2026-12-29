@@ -1,11 +1,13 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { db, schema } from '../lib/db.js';
 import { eq, and } from 'drizzle-orm';
+import { requireRole } from '../middleware/auth.js';
 
 const router = Router();
 
-router.get(
+router.post(
   '/sync/mixpanel',
+  requireRole('owner', 'admin', 'member'),
   async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {
       const orgId = req.user!.org_id;

@@ -168,7 +168,7 @@ describe('RetentIQ API Routes & Middleware Tests', () => {
       process.env.NODE_ENV = 'production';
       try {
         const response = await request(app)
-          .post('/api/users/invites/accept/test')
+          .post('/api/users/invites/accept/550e8400-e29b-41d4-a716-446655440000')
           .set('Authorization', 'Bearer invite-token');
         expect(response.status).toBe(404);
         expect(response.body).toHaveProperty('code', 'INVITE_NOT_FOUND');

@@ -15,6 +15,7 @@ import * as path from 'path';
 import { requestId } from './middleware/requestId.js';
 import { verifySupabaseJWT } from './middleware/auth.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { redactLogUrl } from './lib/security.js';
 
 // Routes
 import customersRouter from './routes/customers.js';
@@ -70,8 +71,13 @@ app.use(
 // Gzip/Brotli compression
 app.use(compression());
 
-// HTTP request logging (combined format)
-app.use(morgan('combined'));
+// HTTP request logging (redacts sensitive path tokens such as invite accept tokens)
+morgan.token('redacted-url', (req: express.Request) => redactLogUrl(req.originalUrl || req.url));
+app.use(
+  morgan(
+    ':remote-addr - :remote-user [:date[clf]] ":method :redacted-url HTTP/:http-version" :status :res[content-length] ":referrer" ":user-agent"',
+  ),
+);
 
 // JSON body parsing (capturing raw body for webhook verification)
 app.use(
@@ -150,7 +156,7 @@ app.get('/health', publicLimiter, async (_req, res) => {
 });
 
 // Expose secure cron triggers for serverless environments (like Vercel)
-app.use('/cron', cronRouter);
+app.use('/cron', publicLimiter, cronRouter);
 
 // ─── Authenticated API Routes ────────────────────────────────────
 

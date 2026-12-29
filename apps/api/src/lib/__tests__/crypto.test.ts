@@ -35,9 +35,9 @@ describe('Crypto Utility (AES-256-GCM)', () => {
     expect(decrypt('')).toBe('');
   });
 
-  it('returns unencrypted string as-is when attempting decrypt', () => {
+  it('throws on unencrypted string when attempting decrypt (fail closed)', () => {
     const plain = 'regular-unencrypted-string';
-    expect(decrypt(plain)).toBe(plain);
+    expect(() => decrypt(plain)).toThrow('Invalid encrypted payload format');
     expect(isEncrypted(plain)).toBe(false);
   });
 

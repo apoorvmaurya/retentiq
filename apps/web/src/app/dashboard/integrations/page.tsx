@@ -145,7 +145,7 @@ export default function IntegrationsPage() {
   const handleSyncNow = async (providerId: string) => {
     setActionLoading(`sync-${providerId}`);
     try {
-      await fetchFromApi(`/integrations/sync/${providerId}`);
+      await fetchFromApi(`/integrations/sync/${providerId}`, { method: 'POST' });
       toast.success(`Sync triggered for ${providerId}!`);
       await loadIntegrations();
     } catch (err) {

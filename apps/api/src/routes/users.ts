@@ -1,12 +1,21 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { db, schema } from '../lib/db.js';
-import { eq, and } from 'drizzle-orm';
+import { eq, and, gt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { validateBody } from '../middleware/validate.js';
+import { requireRole } from '../middleware/auth.js';
+import { getPrimaryAppUrl, hashInviteToken, isValidUuid } from '../lib/security.js';
 import nodemailer from 'nodemailer';
 import { v4 as uuidv4 } from 'uuid';
 
 const router = Router();
+
+const ROLE_RANK: Record<string, number> = {
+  owner: 4,
+  admin: 3,
+  member: 2,
+  viewer: 1,
+};
 
 const updateProfileSchema = z.object({
   name: z.string().max(100).optional(),
@@ -26,35 +35,32 @@ const updateProfileSchema = z.object({
 /**
  * GET /api/users/profile
  * Retrieve authenticated user profile details from Postgres users table.
- * Auto-creates profile record if user is authenticated but not yet in database.
  */
 router.get('/profile', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const userId = req.user!.id;
     const orgId = req.user!.org_id;
-    const email = req.user!.email || 'test_confirmed_user@retentiq.com';
 
-    let userRow = await db
-      .select()
+    const userRow = await db
+      .select({
+        id: schema.users.id,
+        orgId: schema.users.orgId,
+        email: schema.users.email,
+        role: schema.users.role,
+        name: schema.users.name,
+        avatarUrl: schema.users.avatarUrl,
+      })
       .from(schema.users)
       .where(eq(schema.users.id, userId))
       .limit(1)
       .then((rows) => rows[0]);
 
     if (!userRow) {
-      console.log(`[users/profile] Auto-creating user profile in Postgres for ${userId}`);
-      const newUser = await db
-        .insert(schema.users)
-        .values({
-          id: userId,
-          orgId: orgId,
-          email: email,
-          role: 'owner',
-          name: email.split('@')[0],
-          avatarUrl: '',
-        })
-        .returning();
-      userRow = newUser[0];
+      res.status(404).json({
+        error: 'User profile not found. Complete onboarding first.',
+        code: 'PROFILE_NOT_FOUND',
+      });
+      return;
     }
 
     // Fetch organization name
@@ -72,7 +78,7 @@ router.get('/profile', async (req: Request, res: Response, next: NextFunction) =
       role: userRow.role,
       name: userRow.name || '',
       avatar_url: userRow.avatarUrl || '',
-      org_name: orgRow?.name || 'Sandbox Org',
+      org_name: orgRow?.name || 'Workspace',
     });
   } catch (err) {
     next(err);
@@ -89,46 +95,42 @@ router.put(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const userId = req.user!.id;
-      const orgId = req.user!.org_id;
-      const email = req.user!.email || 'test_confirmed_user@retentiq.com';
       const { name, avatar_url } = req.body;
 
-      let userRow = await db
-        .select()
+      const userRow = await db
+        .select({
+          id: schema.users.id,
+          name: schema.users.name,
+          avatarUrl: schema.users.avatarUrl,
+        })
         .from(schema.users)
         .where(eq(schema.users.id, userId))
         .limit(1)
         .then((rows) => rows[0]);
 
       if (!userRow) {
-        const newUser = await db
-          .insert(schema.users)
-          .values({
-            id: userId,
-            orgId: orgId,
-            email: email,
-            role: 'owner',
-            name: name || '',
-            avatarUrl: avatar_url || '',
-          })
-          .returning();
-        userRow = newUser[0];
-      } else {
-        await db
-          .update(schema.users)
-          .set({
-            name: name !== undefined ? name : userRow.name,
-            avatarUrl: avatar_url !== undefined ? avatar_url : userRow.avatarUrl,
-          })
-          .where(eq(schema.users.id, userId));
+        res.status(404).json({
+          error: 'User profile not found. Complete onboarding first.',
+          code: 'PROFILE_NOT_FOUND',
+        });
+        return;
       }
 
-      const updatedUser = await db
-        .select()
-        .from(schema.users)
+      const [updatedUser] = await db
+        .update(schema.users)
+        .set({
+          name: name !== undefined ? name : userRow.name,
+          avatarUrl: avatar_url !== undefined ? avatar_url : userRow.avatarUrl,
+        })
         .where(eq(schema.users.id, userId))
-        .limit(1)
-        .then((rows) => rows[0]);
+        .returning({
+          id: schema.users.id,
+          orgId: schema.users.orgId,
+          email: schema.users.email,
+          role: schema.users.role,
+          name: schema.users.name,
+          avatarUrl: schema.users.avatarUrl,
+        });
 
       res.json({
         id: updatedUser.id,
@@ -162,35 +164,40 @@ const transporter = nodemailer.createTransport(transportOptions);
 
 /**
  * GET /api/users/invites
- * List all invites for the organization.
+ * List all invites for the organization (owner/admin only).
  */
-router.get('/invites', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const orgId = req.user!.org_id;
-    const list = await db
-      .select({
-        id: schema.invites.id,
-        orgId: schema.invites.orgId,
-        email: schema.invites.email,
-        role: schema.invites.role,
-        status: schema.invites.status,
-        expiresAt: schema.invites.expiresAt,
-        createdAt: schema.invites.createdAt,
-      })
-      .from(schema.invites)
-      .where(eq(schema.invites.orgId, orgId));
-    res.json(list);
-  } catch (err) {
-    next(err);
-  }
-});
+router.get(
+  '/invites',
+  requireRole('owner', 'admin'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const orgId = req.user!.org_id;
+      const list = await db
+        .select({
+          id: schema.invites.id,
+          orgId: schema.invites.orgId,
+          email: schema.invites.email,
+          role: schema.invites.role,
+          status: schema.invites.status,
+          expiresAt: schema.invites.expiresAt,
+          createdAt: schema.invites.createdAt,
+        })
+        .from(schema.invites)
+        .where(eq(schema.invites.orgId, orgId));
+      res.json(list);
+    } catch (err) {
+      next(err);
+    }
+  },
+);
 
 /**
  * POST /api/users/invites
- * Invite a new member to the organization.
+ * Invite a new member to the organization (owner/admin only).
  */
 router.post(
   '/invites',
+  requireRole('owner', 'admin'),
   validateBody(
     z.object({
       email: z.string().email(),
@@ -200,26 +207,19 @@ router.post(
   async (req: Request, res: Response, next: NextFunction) => {
     try {
       const orgId = req.user!.org_id;
-      const callerRole = req.user!.role;
-      if (callerRole !== 'owner' && callerRole !== 'admin') {
-        res.status(403).json({
-          error: 'Only workspace owners and administrators can send invitations',
-          code: 'FORBIDDEN',
-        });
-        return;
-      }
-      const { email, role } = req.body;
+      const email = req.body.email.trim().toLowerCase();
+      const role = req.body.role;
 
-      // Check if user already exists
-      const existingUser = await db
-        .select()
+      // Only check membership within the caller's own org to avoid cross-tenant email enumeration
+      const existingMember = await db
+        .select({ id: schema.users.id })
         .from(schema.users)
-        .where(eq(schema.users.email, email))
+        .where(and(eq(schema.users.orgId, orgId), sql`lower(${schema.users.email}) = ${email}`))
         .limit(1);
 
-      if (existingUser.length > 0) {
+      if (existingMember.length > 0) {
         res.status(400).json({
-          error: 'User is already a member of an organization',
+          error: 'User is already a member of this workspace',
           code: 'USER_ALREADY_MEMBER',
         });
         return;
@@ -227,12 +227,12 @@ router.post(
 
       // Check if active invite already exists
       const existingInvite = await db
-        .select()
+        .select({ id: schema.invites.id })
         .from(schema.invites)
         .where(
           and(
             eq(schema.invites.orgId, orgId),
-            eq(schema.invites.email, email),
+            sql`lower(${schema.invites.email}) = ${email}`,
             eq(schema.invites.status, 'pending'),
           ),
         )
@@ -247,6 +247,7 @@ router.post(
       }
 
       const token = uuidv4();
+      const tokenHash = hashInviteToken(token);
       const expiresAt = new Date();
       expiresAt.setDate(expiresAt.getDate() + 7); // 7 days expiration
 
@@ -256,15 +257,23 @@ router.post(
           orgId,
           email,
           role,
-          token,
+          token: tokenHash,
           status: 'pending',
           expiresAt,
         })
-        .returning();
+        .returning({
+          id: schema.invites.id,
+          orgId: schema.invites.orgId,
+          email: schema.invites.email,
+          role: schema.invites.role,
+          status: schema.invites.status,
+          expiresAt: schema.invites.expiresAt,
+          createdAt: schema.invites.createdAt,
+        });
 
-      // Send email invitation
-      const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
-      const inviteLink = `${appUrl}/signup?token=${token}`;
+      // Send email invitation with plaintext token (only hash is stored in DB)
+      const appUrl = getPrimaryAppUrl();
+      const inviteLink = `${appUrl}/signup?token=${encodeURIComponent(token)}`;
 
       try {
         await transporter.sendMail({
@@ -283,14 +292,11 @@ router.post(
           </div>
         `,
         });
-        console.log(`[Invites] Sent invite email to ${email}`);
       } catch (mailErr: any) {
         console.error('[Invites] Failed to send email invite:', mailErr.message);
       }
 
-      const { token: _inviteToken, ...safeInvite } = newInvite;
-      void _inviteToken;
-      res.status(201).json(safeInvite);
+      res.status(201).json(newInvite);
     } catch (err) {
       next(err);
     }
@@ -299,91 +305,155 @@ router.post(
 
 /**
  * POST /api/users/invites/accept/:token
- * Accept invitation. Link Supabase Auth user id to the organization.
+ * Atomically accept an invitation inside a transaction. Refuses to overwrite an
+ * existing user who already belongs to a different organization.
  */
 router.post('/invites/accept/:token', async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { token } = req.params;
+    const token = req.params.token as string;
     const userId = req.user!.id;
-    const email = req.user!.email;
+    const email = req.user!.email?.trim().toLowerCase();
+
+    if (!isValidUuid(token)) {
+      res.status(400).json({ error: 'Invalid invite token format', code: 'INVALID_TOKEN' });
+      return;
+    }
 
     if (!email) {
       res.status(400).json({ error: 'Auth email is missing', code: 'AUTH_EMAIL_MISSING' });
       return;
     }
 
-    const invite = await db
-      .select()
-      .from(schema.invites)
-      .where(and(eq(schema.invites.token, token as string), eq(schema.invites.status, 'pending')))
-      .limit(1)
-      .then((rows) => rows[0]);
+    const tokenHash = hashInviteToken(token);
 
-    if (!invite) {
+    const outcome = await db.transaction(async (tx) => {
+      // Check invite exists and matches email before claiming
+      const invite = await tx
+        .select()
+        .from(schema.invites)
+        .where(and(eq(schema.invites.token, tokenHash), eq(schema.invites.status, 'pending')))
+        .limit(1)
+        .then((rows) => rows[0]);
+
+      if (!invite) {
+        return { kind: 'not_found' as const };
+      }
+
+      if (invite.expiresAt && new Date(invite.expiresAt) < new Date()) {
+        await tx
+          .update(schema.invites)
+          .set({ status: 'expired' })
+          .where(eq(schema.invites.id, invite.id));
+        return { kind: 'expired' as const };
+      }
+
+      if (invite.email.toLowerCase() !== email) {
+        return { kind: 'wrong_email' as const };
+      }
+
+      // Guard against silently moving an existing user out of another organization
+      const existingUser = await tx
+        .select({
+          id: schema.users.id,
+          orgId: schema.users.orgId,
+          role: schema.users.role,
+          email: schema.users.email,
+          name: schema.users.name,
+          avatarUrl: schema.users.avatarUrl,
+        })
+        .from(schema.users)
+        .where(eq(schema.users.id, userId))
+        .limit(1)
+        .then((rows) => rows[0]);
+
+      if (existingUser && existingUser.orgId && existingUser.orgId !== invite.orgId) {
+        return { kind: 'org_conflict' as const };
+      }
+
+      // Atomically claim the pending, unexpired invite
+      const [claimed] = await tx
+        .update(schema.invites)
+        .set({ status: 'accepted' })
+        .where(
+          and(
+            eq(schema.invites.id, invite.id),
+            eq(schema.invites.status, 'pending'),
+            gt(schema.invites.expiresAt, new Date()),
+          ),
+        )
+        .returning();
+
+      if (!claimed) {
+        return { kind: 'not_found' as const };
+      }
+
+      let safeUser;
+      if (existingUser) {
+        const [updated] = await tx
+          .update(schema.users)
+          .set({
+            onboardingComplete: true,
+          })
+          .where(eq(schema.users.id, userId))
+          .returning({
+            id: schema.users.id,
+            orgId: schema.users.orgId,
+            email: schema.users.email,
+            role: schema.users.role,
+            name: schema.users.name,
+            avatarUrl: schema.users.avatarUrl,
+          });
+        safeUser = updated;
+      } else {
+        const [inserted] = await tx
+          .insert(schema.users)
+          .values({
+            id: userId,
+            orgId: claimed.orgId,
+            email,
+            role: claimed.role,
+            name: email.split('@')[0],
+            onboardingComplete: true,
+          })
+          .returning({
+            id: schema.users.id,
+            orgId: schema.users.orgId,
+            email: schema.users.email,
+            role: schema.users.role,
+            name: schema.users.name,
+            avatarUrl: schema.users.avatarUrl,
+          });
+        safeUser = inserted;
+      }
+
+      return { kind: 'ok' as const, user: safeUser };
+    });
+
+    if (outcome.kind === 'not_found') {
       res
         .status(404)
         .json({ error: 'Invite token not found or already accepted', code: 'INVITE_NOT_FOUND' });
       return;
     }
-
-    if (invite.expiresAt && new Date(invite.expiresAt) < new Date()) {
-      await db
-        .update(schema.invites)
-        .set({ status: 'expired' })
-        .where(eq(schema.invites.id, invite.id));
+    if (outcome.kind === 'expired') {
       res.status(410).json({ error: 'Invite token has expired', code: 'INVITE_EXPIRED' });
       return;
     }
-
-    if (invite.email.toLowerCase() !== email.toLowerCase()) {
+    if (outcome.kind === 'wrong_email') {
       res
         .status(403)
         .json({ error: 'This invitation belongs to a different email address', code: 'FORBIDDEN' });
       return;
     }
-
-    // Create user profile linked to invite org or update if it already exists (conflict safe)
-    const existingUser = await db
-      .select()
-      .from(schema.users)
-      .where(eq(schema.users.id, userId))
-      .limit(1)
-      .then((rows) => rows[0]);
-
-    let newUser;
-    if (existingUser) {
-      const [updated] = await db
-        .update(schema.users)
-        .set({
-          orgId: invite.orgId,
-          role: invite.role,
-          onboardingComplete: true,
-        })
-        .where(eq(schema.users.id, userId))
-        .returning();
-      newUser = updated;
-    } else {
-      const [inserted] = await db
-        .insert(schema.users)
-        .values({
-          id: userId,
-          orgId: invite.orgId,
-          email: email,
-          role: invite.role,
-          name: email.split('@')[0],
-          onboardingComplete: true,
-        })
-        .returning();
-      newUser = inserted;
+    if (outcome.kind === 'org_conflict') {
+      res.status(409).json({
+        error: 'Your account already belongs to another workspace.',
+        code: 'ORG_CONFLICT',
+      });
+      return;
     }
 
-    // Mark invite as accepted
-    await db
-      .update(schema.invites)
-      .set({ status: 'accepted' })
-      .where(eq(schema.invites.id, invite.id));
-
-    res.json({ success: true, user: newUser });
+    res.json({ success: true, user: outcome.user });
   } catch (err) {
     next(err);
   }
@@ -396,7 +466,19 @@ router.post('/invites/accept/:token', async (req: Request, res: Response, next: 
 router.get('/members', async (req: Request, res: Response, next: NextFunction) => {
   try {
     const orgId = req.user!.org_id;
-    const list = await db.select().from(schema.users).where(eq(schema.users.orgId, orgId));
+    const list = await db
+      .select({
+        id: schema.users.id,
+        orgId: schema.users.orgId,
+        email: schema.users.email,
+        role: schema.users.role,
+        name: schema.users.name,
+        avatarUrl: schema.users.avatarUrl,
+        onboardingComplete: schema.users.onboardingComplete,
+        createdAt: schema.users.createdAt,
+      })
+      .from(schema.users)
+      .where(eq(schema.users.orgId, orgId));
     res.json(list);
   } catch (err) {
     next(err);
@@ -405,59 +487,78 @@ router.get('/members', async (req: Request, res: Response, next: NextFunction) =
 
 /**
  * DELETE /api/users/members/:id
- * Remove member from organization (caller must be owner/admin and cannot delete themselves).
+ * Remove member from organization (owner/admin only, strict role hierarchy, cannot remove self or last owner).
  */
-router.delete('/members/:id', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const { id } = req.params;
-    const orgId = req.user!.org_id;
-    const callerId = req.user!.id;
-    const callerRole = req.user!.role;
+router.delete(
+  '/members/:id',
+  requireRole('owner', 'admin'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = req.params.id as string;
+      if (!isValidUuid(id)) {
+        res.status(400).json({ error: 'Invalid member ID format', code: 'INVALID_ID' });
+        return;
+      }
 
-    if (id === callerId) {
-      res.status(400).json({
-        error: 'You cannot remove yourself from the workspace',
-        code: 'CANNOT_REMOVE_SELF',
-      });
-      return;
+      const orgId = req.user!.org_id;
+      const callerId = req.user!.id;
+      const callerRole = req.user!.role!;
+
+      if (id === callerId) {
+        res.status(400).json({
+          error: 'You cannot remove yourself from the workspace',
+          code: 'CANNOT_REMOVE_SELF',
+        });
+        return;
+      }
+
+      const target = await db
+        .select({ id: schema.users.id, role: schema.users.role })
+        .from(schema.users)
+        .where(and(eq(schema.users.id, id), eq(schema.users.orgId, orgId)))
+        .limit(1)
+        .then((rows) => rows[0]);
+
+      if (!target) {
+        res.status(404).json({ error: 'Member not found', code: 'NOT_FOUND' });
+        return;
+      }
+
+      // Enforce strict hierarchy: callers can only remove strictly lower-ranked roles
+      // (owners may remove other owners only if at least one owner remains)
+      const callerRank = ROLE_RANK[callerRole] || 0;
+      const targetRank = ROLE_RANK[target.role] || 0;
+      if (callerRole !== 'owner' && targetRank >= callerRank) {
+        res.status(403).json({
+          error: 'You do not have permission to remove a member with this role',
+          code: 'FORBIDDEN',
+        });
+        return;
+      }
+
+      if (target.role === 'owner') {
+        const owners = await db
+          .select({ id: schema.users.id })
+          .from(schema.users)
+          .where(and(eq(schema.users.orgId, orgId), eq(schema.users.role, 'owner')));
+        if (owners.length <= 1) {
+          res.status(400).json({
+            error: 'Cannot remove the last owner of the workspace',
+            code: 'LAST_OWNER',
+          });
+          return;
+        }
+      }
+
+      await db
+        .delete(schema.users)
+        .where(and(eq(schema.users.id, id), eq(schema.users.orgId, orgId)));
+
+      res.json({ success: true, message: 'Member removed successfully' });
+    } catch (err) {
+      next(err);
     }
-
-    if (callerRole !== 'owner' && callerRole !== 'admin') {
-      res.status(403).json({
-        error: 'Only workspace owners and administrators can remove members',
-        code: 'FORBIDDEN',
-      });
-      return;
-    }
-
-    const target = await db
-      .select({ id: schema.users.id, role: schema.users.role })
-      .from(schema.users)
-      .where(and(eq(schema.users.id, id as string), eq(schema.users.orgId, orgId)))
-      .limit(1)
-      .then((rows) => rows[0]);
-
-    if (!target) {
-      res.status(404).json({ error: 'Member not found', code: 'NOT_FOUND' });
-      return;
-    }
-
-    if (callerRole === 'admin' && target.role === 'owner') {
-      res.status(403).json({
-        error: 'Administrators cannot remove a workspace owner',
-        code: 'FORBIDDEN',
-      });
-      return;
-    }
-
-    await db
-      .delete(schema.users)
-      .where(and(eq(schema.users.id, id as string), eq(schema.users.orgId, orgId)));
-
-    res.json({ success: true, message: 'Member removed successfully' });
-  } catch (err) {
-    next(err);
-  }
-});
+  },
+);
 
 export default router;

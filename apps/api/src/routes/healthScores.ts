@@ -1,6 +1,8 @@
 import { Router, Request, Response, NextFunction } from 'express';
 import { db, schema } from '../lib/db.js';
 import { eq, desc, and, gte, count } from 'drizzle-orm';
+import { z } from 'zod';
+import { requireRole } from '../middleware/auth.js';
 
 const router = Router();
 
@@ -52,10 +54,10 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
 });
 
 import { validateBody } from '../middleware/validate.js';
-import { z } from 'zod';
 
 router.post(
   '/refresh',
+  requireRole('owner', 'admin', 'member'),
   validateBody(z.object({}).strict().optional()),
   async (req: Request, res: Response, next: NextFunction) => {
     try {

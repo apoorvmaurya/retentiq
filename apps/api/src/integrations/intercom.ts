@@ -1,25 +1,31 @@
 import { Router, Request, Response } from 'express';
-import crypto from 'crypto';
 import { db, schema } from '../lib/db.js';
 import { eq, and } from 'drizzle-orm';
 import { decryptConfig } from '../lib/crypto.js';
+import { isValidUuid, verifyHmacSignature } from '../lib/security.js';
 
 const router = Router();
 
 const handleWebhook = async (req: Request, res: Response): Promise<void> => {
   const sig = req.headers['x-hub-signature'] as string;
-  const orgId = req.params.orgId;
+  const paramOrgId = req.params.orgId as string | undefined;
 
-  let clientSecret = process.env.INTERCOM_CLIENT_SECRET || '';
+  if (paramOrgId !== undefined && !isValidUuid(paramOrgId)) {
+    res.status(400).json({ error: 'Invalid organization ID format' });
+    return;
+  }
 
-  if (orgId) {
+  // Never fall back to global platform secret when targeting a specific tenant org
+  let clientSecret = paramOrgId ? '' : process.env.INTERCOM_CLIENT_SECRET || '';
+
+  if (paramOrgId) {
     try {
       const integration = await db
         .select()
         .from(schema.integrations)
         .where(
           and(
-            eq(schema.integrations.orgId, orgId as string),
+            eq(schema.integrations.orgId, paramOrgId),
             eq(schema.integrations.provider, 'intercom'),
           ),
         )
@@ -32,62 +38,58 @@ const handleWebhook = async (req: Request, res: Response): Promise<void> => {
           clientSecret = decryptedConfig.intercomClientSecret;
         }
       }
-    } catch (err: any) {
-      console.error('[Intercom webhook] Error resolving integration config:', err.message);
+    } catch (err) {
+      console.error('[Intercom webhook] Error resolving integration config:', err);
+      res.status(503).json({ error: 'Webhook configuration unavailable' });
+      return;
     }
   }
 
-  const verifySignature = (headerSig: string, secret: string, body: Buffer | string): boolean => {
-    const algo = headerSig.startsWith('sha1=')
-      ? 'sha1'
-      : headerSig.startsWith('sha256=')
-        ? 'sha256'
-        : null;
-    if (!algo) return false;
-    const computed = `${algo}=` + crypto.createHmac(algo, secret).update(body).digest('hex');
-    const a = Buffer.from(headerSig);
-    const b = Buffer.from(computed);
-    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  const verifySignature = (headerSig: string, secret: string, body: Buffer): boolean => {
+    if (headerSig.startsWith('sha256=')) {
+      return verifyHmacSignature(headerSig, secret, body, 'sha256', 'sha256=');
+    }
+    if (headerSig.startsWith('sha1=')) {
+      return verifyHmacSignature(headerSig, secret, body, 'sha1', 'sha1=');
+    }
+    return false;
   };
 
   try {
-    if (process.env.NODE_ENV === 'production') {
-      if (!sig || !clientSecret) {
-        res.status(401).send('Signatures did not match / missing secret keys');
+    const rawBody = (req as any).rawBody as Buffer | undefined;
+    if (process.env.NODE_ENV !== 'test') {
+      if (!sig || !clientSecret || !(rawBody instanceof Buffer) || rawBody.length === 0) {
+        res.status(401).json({ error: 'Invalid or missing webhook signature' });
         return;
       }
-      const rawBody = (req as any).rawBody || '';
       if (!verifySignature(sig, clientSecret, rawBody)) {
-        res.status(401).send('Signatures did not match');
+        res.status(401).json({ error: 'Invalid webhook signature' });
         return;
       }
-    } else {
-      if (sig && clientSecret) {
-        const rawBody = (req as any).rawBody || '';
-        if (!verifySignature(sig, clientSecret, rawBody)) {
-          res.status(401).send('Signatures did not match');
-          return;
-        }
-      } else {
-        console.warn(
-          '[Intercom webhook] Bypassing signature verification (missing header or client secret).',
-        );
+    } else if (sig && clientSecret && rawBody instanceof Buffer && rawBody.length > 0) {
+      if (!verifySignature(sig, clientSecret, rawBody)) {
+        res.status(401).json({ error: 'Invalid webhook signature' });
+        return;
       }
     }
-  } catch (err: any) {
-    console.error(`[Intercom webhook] Signature verification failed: ${err.message}`);
-    res.status(400).send(`Webhook signature check failed: ${err.message}`);
+  } catch (err) {
+    console.error('[Intercom webhook] Signature verification failed:', err);
+    res.status(401).json({ error: 'Invalid webhook signature' });
     return;
   }
 
   const payload = req.body;
-  console.log(`[Intercom webhook] Received event: ${payload.topic || payload.type}`);
+  if (!payload || typeof payload !== 'object') {
+    res.status(400).json({ error: 'Invalid webhook payload' });
+    return;
+  }
+
+  console.log(`[Intercom webhook] Received event: ${String(payload.topic || payload.type)}`);
 
   try {
     const item = payload.data?.item || {};
     const email = item.user?.email || item.contacts?.[0]?.email || '';
 
-    const paramOrgId = req.params.orgId as string | undefined;
     const customer = email
       ? await db
           .select()
@@ -104,9 +106,6 @@ const handleWebhook = async (req: Request, res: Response): Promise<void> => {
     const orgId = paramOrgId || customer?.orgId;
 
     if (!orgId) {
-      console.warn(
-        '[Intercom webhook] Ignored event: could not resolve tenant organization (customer not found and no orgId in path).',
-      );
       res.status(400).json({ error: 'Tenant organization could not be resolved.' });
       return;
     }
@@ -119,9 +118,9 @@ const handleWebhook = async (req: Request, res: Response): Promise<void> => {
     });
 
     res.json({ received: true, queued: true });
-  } catch (err: any) {
-    console.error(`[Intercom webhook error] ${err.message}`);
-    res.status(500).json({ error: err.message });
+  } catch (err) {
+    console.error('[Intercom webhook error]', err);
+    res.status(500).json({ error: 'Webhook processing failed' });
   }
 };
 

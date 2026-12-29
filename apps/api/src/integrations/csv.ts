@@ -3,6 +3,7 @@ import multer from 'multer';
 import Papa from 'papaparse';
 import { db, schema } from '../lib/db.js';
 import { and, eq } from 'drizzle-orm';
+import { requireRole } from '../middleware/auth.js';
 
 const router = Router();
 
@@ -23,6 +24,7 @@ const upload = multer({
 
 router.post(
   '/csv/upload',
+  requireRole('owner', 'admin', 'member'),
   upload.single('file'),
   async (req: Request, res: Response, next: NextFunction): Promise<void> => {
     try {

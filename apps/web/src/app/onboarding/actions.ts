@@ -3,6 +3,7 @@
 import { createClient, createAdminClient } from '@/lib/supabase/server';
 import { revalidatePath } from 'next/cache';
 import { v4 as uuidv4 } from 'uuid';
+import crypto from 'crypto';
 import nodemailer from 'nodemailer';
 
 interface OnboardingData {
@@ -189,19 +190,23 @@ export async function completeOnboarding(data: OnboardingData) {
 
       const transporter = nodemailer.createTransport(transportOptions);
 
-      const appUrl = process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000';
+      const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000')
+        .split(',')[0]
+        .trim()
+        .replace(/\/+$/, '');
 
       for (const email of data.teamEmails) {
         const token = uuidv4();
+        const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
         const expiresAt = new Date();
         expiresAt.setDate(expiresAt.getDate() + 7);
 
-        // Insert into invites table
+        // Insert hashed token into invites table (plaintext token only sent via email)
         const { error: inviteError } = await adminSupabase.from('invites').insert({
           org_id: org.id,
-          email: email,
+          email: email.trim().toLowerCase(),
           role: 'member',
-          token: token,
+          token: tokenHash,
           status: 'pending',
           expires_at: expiresAt.toISOString(),
         });

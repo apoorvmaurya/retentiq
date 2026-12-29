@@ -3,6 +3,7 @@ import nodemailer from 'nodemailer';
 import { db, schema } from '../lib/db.js';
 import { eq, and, gte, lte, lt, gt, desc, asc, sql } from 'drizzle-orm';
 import { decryptConfig } from '../lib/crypto.js';
+import { isValidSlackWebhookUrl } from '../lib/security.js';
 import { logger } from '../lib/logger.js';
 import { WorkerError, toAppError } from '../lib/errors.js';
 import {
@@ -212,10 +213,15 @@ export async function checkAndDeliverAlerts(): Promise<void> {
               .returning();
 
             const channelsDelivered = { slack: false, email: false };
-            const dashboardUrl = `${process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000'}/dashboard/customers/${customer.id}`;
+            const appUrl = (process.env.NEXT_PUBLIC_APP_URL || 'http://localhost:3000')
+              .split(',')[0]
+              .trim()
+              .replace(/\/+$/, '');
+            const dashboardUrl = `${appUrl}/dashboard/customers/${customer.id}`;
             const slackEmoji = resolveSlackEmoji(evaluation.priority);
 
-            let slackWebhookUrl = process.env.SLACK_WEBHOOK_URL || '';
+            // Never fall back to a global operator webhook URL for tenant alerts
+            let slackWebhookUrl = '';
 
             if (alertConfig.notifySlack) {
               try {
@@ -236,8 +242,16 @@ export async function checkAndDeliverAlerts(): Promise<void> {
                   const decryptedConfig = decryptConfig(
                     slackIntegration.config as Record<string, any>,
                   );
-                  if (decryptedConfig.slackWebhookUrl) {
-                    slackWebhookUrl = decryptedConfig.slackWebhookUrl;
+                  if (
+                    typeof decryptedConfig.slackWebhookUrl === 'string' &&
+                    isValidSlackWebhookUrl(decryptedConfig.slackWebhookUrl)
+                  ) {
+                    slackWebhookUrl = decryptedConfig.slackWebhookUrl.trim();
+                  } else if (decryptedConfig.slackWebhookUrl) {
+                    logger.warn(
+                      { orgId: org.id },
+                      '[AlertWorker] Rejected invalid Slack webhook URL (SSRF guard)',
+                    );
                   }
                 }
               } catch (err: unknown) {
@@ -291,6 +305,7 @@ export async function checkAndDeliverAlerts(): Promise<void> {
                   method: 'POST',
                   headers: { 'Content-Type': 'application/json' },
                   body: JSON.stringify(slackPayload),
+                  redirect: 'manual',
                   signal: AbortSignal.timeout(10000),
                 });
 

@@ -210,8 +210,9 @@ export async function seedGuestWorkspace(
     id: guestUserId,
     email: process.env.GUEST_DEMO_EMAIL?.trim() || 'guest.recruiter@retentiq.io',
     name: 'Recruiter Guest',
-    // Keep owner inside the demo org for working write actions (resolve alert, dispatch playbook); RBAC (audit C3) will govern demo write access.
-    role: 'owner',
+    // Keep member inside the demo org so recruiters can resolve alerts, dispatch playbooks,
+    // add notes, and manage tasks, while RBAC blocks org settings/integrations/invite changes.
+    role: 'member',
     org_id: orgId,
     onboarding_complete: true,
   });

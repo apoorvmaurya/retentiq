@@ -3,6 +3,7 @@ import { db, schema } from '../lib/db.js';
 import { eq, and, desc } from 'drizzle-orm';
 import { z } from 'zod';
 import { validateBody } from '../middleware/validate.js';
+import { requireRole } from '../middleware/auth.js';
 
 const router = Router();
 
@@ -84,6 +85,7 @@ router.get('/', async (req: Request, res: Response, next: NextFunction) => {
  */
 router.post(
   '/',
+  requireRole('owner', 'admin', 'member'),
   validateBody(createTaskSchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -127,6 +129,7 @@ router.post(
  */
 router.put(
   '/:id',
+  requireRole('owner', 'admin', 'member'),
   validateBody(updateTaskSchema),
   async (req: Request, res: Response, next: NextFunction) => {
     try {
@@ -184,29 +187,33 @@ router.put(
  * DELETE /api/tasks/:id
  * Delete a task.
  */
-router.delete('/:id', async (req: Request, res: Response, next: NextFunction) => {
-  try {
-    const id = req.params.id as string;
-    if (!uuidSchema.safeParse(id).success) {
-      res.status(400).json({ error: 'Invalid task ID format', code: 'INVALID_ID' });
-      return;
+router.delete(
+  '/:id',
+  requireRole('owner', 'admin', 'member'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = req.params.id as string;
+      if (!uuidSchema.safeParse(id).success) {
+        res.status(400).json({ error: 'Invalid task ID format', code: 'INVALID_ID' });
+        return;
+      }
+      const orgId = req.user!.org_id;
+
+      const deleted = await db
+        .delete(schema.tasks)
+        .where(and(eq(schema.tasks.id, id), eq(schema.tasks.orgId, orgId)))
+        .returning();
+
+      if (deleted.length === 0) {
+        res.status(404).json({ error: 'Task not found', code: 'NOT_FOUND' });
+        return;
+      }
+
+      res.json({ success: true, message: 'Task deleted successfully' });
+    } catch (err) {
+      next(err);
     }
-    const orgId = req.user!.org_id;
-
-    const deleted = await db
-      .delete(schema.tasks)
-      .where(and(eq(schema.tasks.id, id), eq(schema.tasks.orgId, orgId)))
-      .returning();
-
-    if (deleted.length === 0) {
-      res.status(404).json({ error: 'Task not found', code: 'NOT_FOUND' });
-      return;
-    }
-
-    res.json({ success: true, message: 'Task deleted successfully' });
-  } catch (err) {
-    next(err);
-  }
-});
+  },
+);
 
 export default router;

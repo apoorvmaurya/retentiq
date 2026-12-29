@@ -29,14 +29,17 @@ export async function computeFeatures(customerId: string, orgId: string): Promis
   const sevenDaysAgo = new Date();
   sevenDaysAgo.setDate(sevenDaysAgo.getDate() - 7);
 
-  // Fetch customer plan_tier
+  // Fetch customer plan_tier (strictly scoped by orgId)
   const customerRows = await db
     .select()
     .from(schema.customers)
-    .where(eq(schema.customers.id, customerId))
+    .where(and(eq(schema.customers.id, customerId), eq(schema.customers.orgId, orgId)))
     .limit(1);
   const customer = customerRows[0];
-  const plan_tier = customer?.planTier || 'Basic';
+  if (!customer) {
+    throw new Error(`Customer ${customerId} not found in organization ${orgId}`);
+  }
+  const plan_tier = customer.planTier || 'Basic';
 
   // Fetch last 30 days of events
   const events30d = await db

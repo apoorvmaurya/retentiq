@@ -37,7 +37,13 @@ export async function startGuestSession(
         const message =
           data.error || `Server returned ${res.status}: ${res.statusText || 'Unknown error'}`;
         // Do not retry non-transient client errors (e.g. 429 rate limit) or misconfiguration (500)
-        if (res.status === 429 || res.status === 400 || res.status === 401 || res.status === 403) {
+        if (
+          res.status === 429 ||
+          res.status === 400 ||
+          res.status === 401 ||
+          res.status === 403 ||
+          res.status === 500
+        ) {
           return { success: false, error: message };
         }
         throw new Error(message);
