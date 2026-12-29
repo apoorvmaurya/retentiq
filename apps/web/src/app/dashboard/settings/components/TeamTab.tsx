@@ -47,49 +47,61 @@ export function TeamTab({
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
       {/* Invite Form */}
-      <div className="glass-panel rounded-xl p-6 h-fit space-y-6">
-        <h4 className="font-bold text-white text-base border-b border-slate-800/80 pb-3 flex items-center gap-2">
-          <UserPlus className="w-4.5 h-4.5 text-cyan-400" />
-          Invite Team Member
-        </h4>
-        <form onSubmit={onInviteMember} className="space-y-4">
-          <div>
-            <label className="text-[10px] text-slate-400 block uppercase font-bold mb-1">
-              Email Address
-            </label>
-            <input
-              type="email"
-              value={inviteEmail}
-              onChange={(e) => setInviteEmail(e.target.value)}
-              placeholder="colleague@company.com"
-              required
-              className="dashboard-input"
-            />
-          </div>
-          <div>
-            <label className="text-[10px] text-slate-400 block uppercase font-bold mb-1">
-              Workspace Role
-            </label>
-            <select
-              value={inviteRole}
-              onChange={(e: any) => setInviteRole(e.target.value)}
-              className="dashboard-input bg-slate-900 border-slate-800 text-slate-300"
-            >
-              <option value="admin">Administrator (Full Access)</option>
-              <option value="member">CSM (Customer Success Manager)</option>
-              <option value="viewer">Viewer (Read-Only)</option>
-            </select>
-          </div>
-          <button type="submit" disabled={saving} className="btn-primary w-full justify-center">
-            {saving ? (
-              <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-            ) : (
-              <UserPlus className="w-3.5 h-3.5" />
-            )}
-            Send Invitation
-          </button>
-        </form>
-      </div>
+      {currentUserRole === 'owner' || currentUserRole === 'admin' ? (
+        <div className="glass-panel rounded-xl p-6 h-fit space-y-6">
+          <h4 className="font-bold text-white text-base border-b border-slate-800/80 pb-3 flex items-center gap-2">
+            <UserPlus className="w-4.5 h-4.5 text-cyan-400" />
+            Invite Team Member
+          </h4>
+          <form onSubmit={onInviteMember} className="space-y-4">
+            <div>
+              <label className="text-[10px] text-slate-400 block uppercase font-bold mb-1">
+                Email Address
+              </label>
+              <input
+                type="email"
+                value={inviteEmail}
+                onChange={(e) => setInviteEmail(e.target.value)}
+                placeholder="colleague@company.com"
+                required
+                className="dashboard-input"
+              />
+            </div>
+            <div>
+              <label className="text-[10px] text-slate-400 block uppercase font-bold mb-1">
+                Workspace Role
+              </label>
+              <select
+                value={inviteRole}
+                onChange={(e: any) => setInviteRole(e.target.value)}
+                className="dashboard-input bg-slate-900 border-slate-800 text-slate-300"
+              >
+                <option value="admin">Administrator (Full Access)</option>
+                <option value="member">CSM (Customer Success Manager)</option>
+                <option value="viewer">Viewer (Read-Only)</option>
+              </select>
+            </div>
+            <button type="submit" disabled={saving} className="btn-primary w-full justify-center">
+              {saving ? (
+                <RefreshCw className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <UserPlus className="w-3.5 h-3.5" />
+              )}
+              Send Invitation
+            </button>
+          </form>
+        </div>
+      ) : (
+        <div className="glass-panel rounded-xl p-6 h-fit space-y-3">
+          <h4 className="font-bold text-white text-base border-b border-slate-800/80 pb-3 flex items-center gap-2">
+            <UserPlus className="w-4.5 h-4.5 text-slate-400" />
+            Team Access
+          </h4>
+          <p className="text-xs text-slate-400 leading-relaxed">
+            Only workspace owners and admins can invite new members or manage pending invitations.
+          </p>
+        </div>
+      )}
 
       {/* Members List */}
       <div className="glass-panel rounded-xl p-6 lg:col-span-2 space-y-6">

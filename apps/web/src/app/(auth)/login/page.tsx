@@ -392,7 +392,7 @@ function LoginForm() {
       <div className="text-center text-xs text-[#8B95AB] mt-6">
         Don&apos;t have an account?{' '}
         <Link
-          href={token ? `/signup?token=${token}` : '/signup'}
+          href={token ? `/signup?token=${encodeURIComponent(token)}` : '/signup'}
           className="text-[#00D4FF] hover:underline font-semibold"
         >
           Sign up

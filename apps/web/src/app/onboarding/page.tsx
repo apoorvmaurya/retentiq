@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, Suspense } from 'react';
+import React, { useState, useEffect, Suspense } from 'react';
 import { useRouter, useSearchParams, usePathname } from 'next/navigation';
 import { FloatingInput } from '@/components/FloatingInput';
 import { completeOnboarding } from './actions';
@@ -64,6 +64,14 @@ function OnboardingWizard() {
     router.push(`${pathname}?${params.toString()}`);
   };
 
+  useEffect(() => {
+    if (step > 1 && !orgName.trim()) {
+      const params = new URLSearchParams(searchParams.toString());
+      params.set('step', '1');
+      router.replace(`${pathname}?${params.toString()}`);
+    }
+  }, [step, orgName, pathname, router, searchParams]);
+
   // Step 3 Email chip management
   const addEmails = (text: string) => {
     const parts = text.split(/[\s,]+/);
@@ -100,22 +108,25 @@ function OnboardingWizard() {
   };
 
   // Wizard Submissions
-  const handleLaunch = async () => {
+  const handleLaunch = async (skipInvites = false) => {
     setLoading(true);
     setErrorMsg('');
 
-    // Synchronously flush any email still sitting in the textarea before submit
-    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
-    const mergedEmails = [...teamEmails];
-    if (emailInput.trim()) {
-      emailInput.split(/[\s,]+/).forEach((part) => {
-        const trimmed = part.trim();
-        if (trimmed && emailRegex.test(trimmed) && !mergedEmails.includes(trimmed)) {
-          mergedEmails.push(trimmed);
-        }
-      });
-      setTeamEmails(mergedEmails);
-      setEmailInput('');
+    let mergedEmails: string[] = [];
+    if (!skipInvites) {
+      // Synchronously flush any email still sitting in the textarea before submit
+      const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+      mergedEmails = [...teamEmails];
+      if (emailInput.trim()) {
+        emailInput.split(/[\s,]+/).forEach((part) => {
+          const trimmed = part.trim();
+          if (trimmed && emailRegex.test(trimmed) && !mergedEmails.includes(trimmed)) {
+            mergedEmails.push(trimmed);
+          }
+        });
+        setTeamEmails(mergedEmails);
+        setEmailInput('');
+      }
     }
 
     const res = await completeOnboarding({
@@ -431,7 +442,7 @@ function OnboardingWizard() {
                       <button
                         type="button"
                         disabled={loading}
-                        onClick={handleLaunch}
+                        onClick={() => handleLaunch(false)}
                         className="w-1/2 py-3 rounded-xl bg-[#00D4FF] hover:bg-[#00D4FF]/90 text-[#0A0F1E] font-bold text-xs tracking-wider uppercase transition-all shadow-[0_4px_20px_rgba(0,212,255,0.15)] disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 cursor-pointer"
                       >
                         {loading ? 'Launching...' : 'Launch dashboard'}
@@ -442,7 +453,7 @@ function OnboardingWizard() {
                     <button
                       type="button"
                       disabled={loading}
-                      onClick={handleLaunch}
+                      onClick={() => handleLaunch(true)}
                       className="text-center text-xs text-[#8B95AB] hover:text-[#00D4FF] hover:underline font-bold transition-colors pt-2 cursor-pointer"
                     >
                       Skip for now

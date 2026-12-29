@@ -138,7 +138,7 @@ export function ProfileTab({
           <div className="border-t border-slate-800/60 pt-4">
             <span className="text-xs font-bold block text-slate-200">Plan Tier</span>
             <span className="text-xs font-bold text-cyan-400 bg-cyan-950/40 px-2.5 py-1 rounded border border-cyan-800/30 inline-block mt-1 uppercase">
-              Enterprise
+              Standard (Free Preview)
             </span>
           </div>
         </div>
