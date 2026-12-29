@@ -491,7 +491,14 @@ export async function seedGuestWorkspace(
   ];
   const { error: playbookErr } = await adminSupabase.from('playbooks').insert(playbookRows);
   if (playbookErr) {
-    console.warn('[seedGuestWorkspace] Warning inserting playbooks:', playbookErr.message);
+    console.error('[seedGuestWorkspace] Error inserting playbooks:', {
+      orgId,
+      rows: playbookRows,
+      error: playbookErr,
+    });
+    if (process.env.NODE_ENV === 'development') {
+      throw playbookErr;
+    }
   }
 
   const sampleCust = insertedCustomers[48]; // Critical customer
