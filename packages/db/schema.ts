@@ -245,7 +245,9 @@ export const playbooks = pgTable(
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
-    triggerType: text('trigger_type', { enum: ['health_drop', 'manual'] })
+    triggerType: text('trigger_type', {
+      enum: ['health_drop', 'manual', 'health_score_below', 'event_trigger'],
+    })
       .notNull()
       .default('manual'),
     triggerThreshold: integer('trigger_threshold').default(40),

@@ -28,7 +28,7 @@ interface PlaybookStep {
 interface Playbook {
   id: string;
   name: string;
-  triggerType: 'health_drop' | 'manual';
+  triggerType: 'health_drop' | 'manual' | 'health_score_below' | 'event_trigger';
   triggerThreshold: number;
   steps: PlaybookStep[];
   isActive: boolean;
