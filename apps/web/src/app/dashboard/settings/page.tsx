@@ -78,25 +78,28 @@ export default function SettingsPage() {
     async function loadAllSettings() {
       try {
         setLoading(true);
-        const [profileRes, membersRes, invitesRes, weightsRes, templatesRes] =
-          await Promise.allSettled([
-            fetchFromApi('/users/profile'),
-            fetchFromApi('/users/members'),
-            fetchFromApi('/users/invites'),
-            fetchFromApi('/settings/score-weights'),
-            fetchFromApi('/settings/email-templates'),
-          ]);
+        const profileRes = await fetchFromApi('/users/profile').catch((err) => {
+          console.error('Error loading profile:', err);
+          return null;
+        });
 
-        if (profileRes.status === 'fulfilled' && profileRes.value) {
-          const profile = profileRes.value;
-          setEmail(profile.email);
-          setRole(profile.role);
-          setName(profile.name || '');
-          setAvatarUrl(profile.avatar_url || '');
-          setOrgName(profile.org_name || 'Sandbox Org');
-        } else if (profileRes.status === 'rejected') {
-          console.error('Error loading profile:', profileRes.reason);
+        let userRole = '';
+        if (profileRes) {
+          setEmail(profileRes.email);
+          setRole(profileRes.role);
+          userRole = profileRes.role;
+          setName(profileRes.name || '');
+          setAvatarUrl(profileRes.avatar_url || '');
+          setOrgName(profileRes.org_name || 'Sandbox Org');
         }
+
+        const canManageInvites = userRole === 'owner' || userRole === 'admin';
+        const [membersRes, invitesRes, weightsRes, templatesRes] = await Promise.allSettled([
+          fetchFromApi('/users/members'),
+          canManageInvites ? fetchFromApi('/users/invites') : Promise.resolve([]),
+          fetchFromApi('/settings/score-weights'),
+          fetchFromApi('/settings/email-templates'),
+        ]);
 
         if (membersRes.status === 'fulfilled' && membersRes.value) {
           setMembers(membersRes.value);

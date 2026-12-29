@@ -29,7 +29,7 @@ clf = LGBMClassifier(
 To reduce drift across environments:
 
 - **Node.js**: `pnpm-lock.yaml` pins exact npm package versions across all workspaces.
-- **Python**: `apps/ai-service/requirements.lock` pins exact resolved package versions (note: wheel hashes are not yet generated, and `Dockerfile`/CI currently install from `requirements.txt`).
+- **Python**: `Dockerfile` and CI install runtime dependencies from `apps/ai-service/requirements.txt` (with `apps/ai-service/requirements-dev.txt` for tests, linting, and vulnerability audits).
 - **Docker**: Base images reference `node:24-alpine` and `python:3.11-slim` (digest pinning is recommended for full bit-for-bit reproducibility).
 
 ---

@@ -58,7 +58,7 @@ jobs:
           python-version: '3.11'
 
       - name: Install pip-audit
-        run: pip install pip-audit
+        run: pip install pip-audit==2.10.1
 
       - name: Audit Python Dependencies
         # CVE-2026-92786 affects LightGBM <= 4.7.0 (latest PyPI release; no fix published yet)
