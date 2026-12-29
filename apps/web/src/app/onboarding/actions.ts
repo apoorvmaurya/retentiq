@@ -43,12 +43,14 @@ export async function completeOnboarding(data: OnboardingData) {
       };
     }
 
-    // 1. Generate unique slug from organization name
+    // 1. Generate unique slug from organization name (append short random suffix to avoid collisions)
     const baseSlug = data.orgName
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, '-')
-      .replace(/(^-|-$)+/g, '');
-    const slug = baseSlug || `org-${Date.now()}`;
+      .replace(/(^-|-$)+/g, '')
+      .slice(0, 48);
+    const suffix = crypto.randomBytes(3).toString('hex');
+    const slug = `${baseSlug || 'org'}-${suffix}`;
 
     // 2. Parse team size to corresponding integers
     let teamSizeInt = 1;
@@ -60,7 +62,7 @@ export async function completeOnboarding(data: OnboardingData) {
     const { data: org, error: orgError } = await adminSupabase
       .from('organizations')
       .insert({
-        name: data.orgName,
+        name: data.orgName.trim().slice(0, 100),
         slug: slug,
         team_size: teamSizeInt,
         product_category: data.productCategory || 'B2B',
@@ -76,7 +78,7 @@ export async function completeOnboarding(data: OnboardingData) {
       };
     }
 
-    // 3. Upsert the user profile in public.users
+    // 3. Upsert the user profile in public.users (roll back org if profile creation fails)
     const { error: profileError } = await adminSupabase.from('users').upsert({
       id: user.id,
       email: user.email!,
@@ -87,7 +89,8 @@ export async function completeOnboarding(data: OnboardingData) {
     });
 
     if (profileError) {
-      console.error('User profile creation failed:', profileError);
+      console.error('User profile creation failed, rolling back org:', profileError);
+      await adminSupabase.from('organizations').delete().eq('id', org.id);
       return {
         success: false,
         error: `Failed to update user profile: ${profileError.message}`,
@@ -172,8 +175,16 @@ export async function completeOnboarding(data: OnboardingData) {
       }
     }
 
-    // 5. Send out team invites if present
-    if (data.teamEmails && data.teamEmails.length > 0) {
+    // 5. Send out team invites if present (deduplicated & capped at 20)
+    const uniqueTeamEmails = Array.from(
+      new Set(
+        (Array.isArray(data.teamEmails) ? data.teamEmails : [])
+          .map((e) => (typeof e === 'string' ? e.trim().toLowerCase() : ''))
+          .filter((e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)),
+      ),
+    ).slice(0, 20);
+
+    if (uniqueTeamEmails.length > 0) {
       const host = process.env.SMTP_HOST || 'smtp.mailtrap.io';
       const port = parseInt(process.env.SMTP_PORT || '2525', 10);
       const user = process.env.SMTP_USER;
@@ -195,7 +206,7 @@ export async function completeOnboarding(data: OnboardingData) {
         .trim()
         .replace(/\/+$/, '');
 
-      for (const email of data.teamEmails) {
+      for (const email of uniqueTeamEmails) {
         const token = uuidv4();
         const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
         const expiresAt = new Date();

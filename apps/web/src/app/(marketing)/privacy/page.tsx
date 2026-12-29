@@ -239,8 +239,9 @@ export default function PrivacyPolicyPage() {
                 </li>
                 <li>
                   <strong className="text-white">Right to Erasure (Right to be Forgotten):</strong>{' '}
-                  You can trigger a full deletion of your workspace database tenancy, which
-                  immediately wipes all customer events, health records, and AI summaries.
+                  You can trigger a full deletion of your workspace database tenancy from Dashboard
+                  Settings (or by contacting us), and all associated customer events, health
+                  records, and AI summaries are deleted within 30 days.
                 </li>
                 <li>
                   <strong className="text-white">Opt-out of Profiling:</strong> You can turn off
@@ -252,13 +253,13 @@ export default function PrivacyPolicyPage() {
             {/* Section 7 */}
             <section id="retention" className="space-y-4 scroll-mt-32">
               <h2 className="font-serif text-xl md:text-2xl text-white font-normal">
-                7. Data Retention & Deletion
+                7. Data Retention &amp; Deletion
               </h2>
               <p>
                 We retain client telemetry and customer logs only as long as your workspace account
                 is active. If a workspace remains inactive for more than 180 consecutive days or is
                 explicitly closed, all associated tables, health histories, and configuration values
-                are purged permanently from our production databases.
+                are purged permanently from our production databases within 30 days.
               </p>
             </section>
 
@@ -274,6 +275,7 @@ export default function PrivacyPolicyPage() {
               <div className="p-4 bg-white/[0.02] border border-white/[0.04] rounded-xl text-xs space-y-1 font-semibold text-slate-400">
                 <p className="text-white font-bold">RetentIQ Open-Source Project</p>
                 <p>Maintainer: Apoorv Maurya</p>
+                <p>Email: support@retentiq.io</p>
                 <p>Repository: github.com/apoorvmaurya/retentiq</p>
               </div>
             </section>

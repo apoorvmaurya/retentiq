@@ -141,19 +141,17 @@ export default function ChatbotWidget() {
       }
     } else if (name === 'submit_contact_request') {
       const { email: clientEmail, message: clientMsg } = args || {};
-      try {
-        const stored = localStorage.getItem('retentiq-demo-requests');
-        const parsed = stored ? JSON.parse(stored) : [];
-        const currentRequests = Array.isArray(parsed) ? parsed : [];
-        currentRequests.push({
+      void fetch('/api/contact', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
           email: clientEmail,
           message: clientMsg,
-          date: new Date().toISOString(),
-        });
-        localStorage.setItem('retentiq-demo-requests', JSON.stringify(currentRequests));
-      } catch {
-        // Ignore storage quota or private-mode access errors
-      }
+          source: 'chatbot',
+        }),
+      }).catch((err) => {
+        console.error('Failed to submit contact request:', err);
+      });
     }
   };
 

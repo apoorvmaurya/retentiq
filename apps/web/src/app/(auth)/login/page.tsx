@@ -60,6 +60,9 @@ function LoginForm() {
   const [guestStatusText, setGuestStatusText] = useState('Initializing live workspace...');
   const [guestError, setGuestError] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState('');
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [resetSent, setResetSent] = useState(false);
+  const [resetLoading, setResetLoading] = useState(false);
 
   const guestInitiatedRef = useRef(false);
   const statusTimerRef = useRef<NodeJS.Timeout[]>([]);
@@ -306,25 +309,64 @@ function LoginForm() {
         />
 
         <div className="flex items-center justify-end text-xs">
-          <Link
-            href="#"
-            className="text-[#00D4FF] hover:underline font-semibold"
-            onClick={(e) => {
-              e.preventDefault();
-              toast.warning('Password recovery is currently disabled. Please contact support.');
+          <button
+            type="button"
+            className="text-[#00D4FF] hover:underline font-semibold cursor-pointer"
+            onClick={() => {
+              setRecoveryMode((prev) => !prev);
+              setResetSent(false);
+              setErrorMsg('');
             }}
           >
-            Forgot password?
-          </Link>
+            {recoveryMode ? 'Back to sign in' : 'Forgot password?'}
+          </button>
         </div>
 
-        <button
-          type="submit"
-          disabled={loading || guestLoading}
-          className="w-full py-3 rounded-xl bg-[#00D4FF] hover:bg-[#00D4FF]/90 text-[#0A0F1E] font-bold text-xs tracking-wider uppercase transition-all shadow-[0_4px_20px_rgba(0,212,255,0.15)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-        >
-          {loading ? 'Signing in...' : 'Sign in'}
-        </button>
+        {recoveryMode ? (
+          resetSent ? (
+            <div className="p-3.5 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-emerald-300 text-xs">
+              If an account exists for that email, a password reset link has been sent. Please check
+              your inbox.
+            </div>
+          ) : (
+            <button
+              type="button"
+              disabled={resetLoading || !email.trim()}
+              onClick={async () => {
+                setResetLoading(true);
+                setErrorMsg('');
+                try {
+                  const supabase = createClient();
+                  const redirectTo = `${window.location.origin}/auth/callback?next=/reset-password`;
+                  const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+                    redirectTo,
+                  });
+                  if (error) {
+                    setErrorMsg(error.message || 'Unable to send reset email. Please try again.');
+                  } else {
+                    setResetSent(true);
+                    toast.success('Check your email for a password reset link.');
+                  }
+                } catch {
+                  setErrorMsg('Unable to send reset email. Please try again.');
+                } finally {
+                  setResetLoading(false);
+                }
+              }}
+              className="w-full py-3 rounded-xl bg-[#00D4FF] hover:bg-[#00D4FF]/90 text-[#0A0F1E] font-bold text-xs tracking-wider uppercase transition-all shadow-[0_4px_20px_rgba(0,212,255,0.15)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+            >
+              {resetLoading ? 'Sending reset link...' : 'Send reset link'}
+            </button>
+          )
+        ) : (
+          <button
+            type="submit"
+            disabled={loading || guestLoading}
+            className="w-full py-3 rounded-xl bg-[#00D4FF] hover:bg-[#00D4FF]/90 text-[#0A0F1E] font-bold text-xs tracking-wider uppercase transition-all shadow-[0_4px_20px_rgba(0,212,255,0.15)] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+          >
+            {loading ? 'Signing in...' : 'Sign in'}
+          </button>
+        )}
       </form>
 
       {/* Divider */}

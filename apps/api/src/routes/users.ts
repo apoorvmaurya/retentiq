@@ -561,4 +561,43 @@ router.delete(
   },
 );
 
+/**
+ * DELETE /api/users/workspace
+ * Owner-only permanent deletion of the current workspace and all cascaded data.
+ * Refuses to delete the shared guest demo workspace.
+ */
+router.delete(
+  '/workspace',
+  requireRole('owner'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const orgId = req.user!.org_id;
+      const org = await db
+        .select({ id: schema.organizations.id, slug: schema.organizations.slug })
+        .from(schema.organizations)
+        .where(eq(schema.organizations.id, orgId))
+        .limit(1)
+        .then((rows) => rows[0]);
+
+      if (!org) {
+        res.status(404).json({ error: 'Workspace not found', code: 'NOT_FOUND' });
+        return;
+      }
+
+      if (org.slug === 'acme-sample-workspace') {
+        res.status(403).json({
+          error: 'The shared demo workspace cannot be deleted.',
+          code: 'FORBIDDEN',
+        });
+        return;
+      }
+
+      await db.delete(schema.organizations).where(eq(schema.organizations.id, orgId));
+      res.json({ success: true, message: 'Workspace deleted successfully' });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
 export default router;

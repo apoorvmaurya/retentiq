@@ -36,8 +36,29 @@ export async function proxy(request: NextRequest) {
   try {
     const {
       data: { user: authUser },
+      error: authError,
     } = await supabase.auth.getUser();
-    user = authUser;
+    if (authError) {
+      const msg = String(authError.message || '').toLowerCase();
+      const code = String((authError as { code?: string }).code || '').toLowerCase();
+      const isStaleToken =
+        code === 'refresh_token_not_found' ||
+        msg.includes('refresh token') ||
+        msg.includes('invalid refresh token');
+      if (isStaleToken) {
+        request.cookies
+          .getAll()
+          .filter((c) => c.name.startsWith('sb-'))
+          .forEach((c) => {
+            request.cookies.delete(c.name);
+            response.cookies.delete(c.name);
+          });
+      } else {
+        console.error('Supabase auth check in proxy middleware failed:', authError);
+      }
+    } else {
+      user = authUser;
+    }
   } catch (error) {
     console.error('Supabase auth check in proxy middleware failed:', error);
   }
