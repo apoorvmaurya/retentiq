@@ -28,9 +28,11 @@ jobs:
           ok=0
           for i in 1 2 3; do
             if curl -sS -f --connect-timeout 10 --max-time 20 --retry 2 --retry-delay 3 \
-              -X GET "${SUPABASE_URL}/rest/v1/organizations?select=id&limit=1" \
+              -X POST "${SUPABASE_URL}/rest/v1/rpc/keep_alive" \
               -H "apikey: ${SUPABASE_ANON_KEY}" \
-              -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" > /dev/null; then
+              -H "Authorization: Bearer ${SUPABASE_ANON_KEY}" \
+              -H "Content-Type: application/json" \
+              -d '{}' > /dev/null; then
               ok=$((ok+1))
             else
               echo "WARNING: database read ${i} failed."
