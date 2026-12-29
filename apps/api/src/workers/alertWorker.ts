@@ -771,9 +771,17 @@ export async function sendWeeklyEmailDigest(): Promise<void> {
 export async function triggerModelRetrain(): Promise<void> {
   logger.info('[AlertWorker] Triggering model retraining...');
   try {
-    const aiServiceUrl = process.env.AI_SERVICE_URL || 'http://localhost:8000';
+    const aiServiceUrl = (process.env.AI_SERVICE_URL || 'http://localhost:8000').replace(
+      /\/+$/,
+      '',
+    );
+    const headers: Record<string, string> = {};
+    if (process.env.AI_INTERNAL_KEY) {
+      headers['X-Internal-API-Key'] = process.env.AI_INTERNAL_KEY;
+    }
     const res = await fetch(`${aiServiceUrl}/model/retrain`, {
       method: 'POST',
+      headers,
       signal: AbortSignal.timeout(10000),
     });
     if (!res.ok) {

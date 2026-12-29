@@ -9,6 +9,7 @@ export async function fetchFromApi(
   endpoint: string,
   options: RequestInit = {},
   retries = 0,
+  timeoutMs = 30_000,
 ): Promise<any> {
   const supabase = createClient();
   const {
@@ -45,9 +46,13 @@ export async function fetchFromApi(
     }, 2500);
   }
 
+  const controller = !options.signal ? new AbortController() : null;
+  const timeoutId = controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
+
   try {
     const response = await fetch(`${baseUrl}${normalizedEndpoint}`, {
       ...options,
+      signal: options.signal ?? controller?.signal,
       headers,
     });
 
@@ -60,18 +65,25 @@ export async function fetchFromApi(
         process.env.NODE_ENV !== 'test'
       ) {
         await new Promise((resolve) => setTimeout(resolve, 1500));
-        return fetchFromApi(endpoint, options, retries + 1);
+        return fetchFromApi(endpoint, options, retries + 1, timeoutMs);
       }
       let message = `API error: ${response.status}`;
+      let code: string | undefined;
       try {
         const errBody = await response.json();
         if (errBody?.error && typeof errBody.error === 'string') {
           message = errBody.error;
         }
+        if (errBody?.code && typeof errBody.code === 'string') {
+          code = errBody.code;
+        }
       } catch {
         // Ignore non-JSON error body
       }
-      throw new Error(message);
+      const err = new Error(message) as Error & { code?: string; status?: number };
+      err.status = response.status;
+      if (code) err.code = code;
+      throw err;
     }
     return response.json();
   } catch (err: any) {
@@ -85,29 +97,8 @@ export async function fetchFromApi(
     if (slowTimer) {
       clearTimeout(slowTimer);
     }
-  }
-}
-
-/**
- * Centrally managed and optimized fetch utility for calling the AI service (FastAPI) via Proxy.
- */
-export async function fetchFromAiService(endpoint: string, options: RequestInit = {}) {
-  const controller = !options.signal ? new AbortController() : null;
-  const timeoutId = controller ? setTimeout(() => controller.abort(), 30_000) : null;
-  try {
-    const response = await fetch(`/ai-service${endpoint}`, {
-      ...options,
-      signal: options.signal ?? controller?.signal,
-      headers: {
-        'Content-Type': 'application/json',
-        ...(options.headers || {}),
-      },
-    });
-    if (!response.ok) {
-      throw new Error(`AI Service error: ${response.status}`);
+    if (timeoutId) {
+      clearTimeout(timeoutId);
     }
-    return response.json();
-  } finally {
-    if (timeoutId) clearTimeout(timeoutId);
   }
 }

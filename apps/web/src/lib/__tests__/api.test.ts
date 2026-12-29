@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { fetchFromApi, fetchFromAiService } from '../api';
+import { fetchFromApi } from '../api';
 
 vi.mock('../supabase/client', () => ({
   createClient: () => ({
@@ -35,6 +35,7 @@ describe('Web API Utilities', () => {
       expect(calledUrl).toContain('/api/customers');
       expect(calledOptions.headers).toHaveProperty('Authorization', 'Bearer mock-jwt-token');
       expect(calledOptions.headers).toHaveProperty('Content-Type', 'application/json');
+      expect(calledOptions.signal).toBeInstanceOf(AbortSignal);
       expect(result).toEqual({ success: true, data: [1, 2, 3] });
     });
 
@@ -45,33 +46,6 @@ describe('Web API Utilities', () => {
       });
 
       await expect(fetchFromApi('/error-route')).rejects.toThrow('API error: 500');
-    });
-  });
-
-  describe('fetchFromAiService', () => {
-    it('should call ai-service proxy endpoint correctly', async () => {
-      const mockFetch = vi.fn().mockResolvedValue({
-        ok: true,
-        json: async () => ({ status: 'healthy' }),
-      });
-      global.fetch = mockFetch;
-
-      const result = await fetchFromAiService('/health');
-
-      expect(mockFetch).toHaveBeenCalledWith('/ai-service/health', {
-        headers: { 'Content-Type': 'application/json' },
-        signal: expect.any(AbortSignal),
-      });
-      expect(result).toEqual({ status: 'healthy' });
-    });
-
-    it('should throw error when ai service returns non-ok status', async () => {
-      global.fetch = vi.fn().mockResolvedValue({
-        ok: false,
-        status: 503,
-      });
-
-      await expect(fetchFromAiService('/unavailable')).rejects.toThrow('AI Service error: 503');
     });
   });
 });
