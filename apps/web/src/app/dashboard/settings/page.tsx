@@ -29,8 +29,14 @@ export default function SettingsPage() {
   const handleDeleteWorkspace = async () => {
     setIsDeleteWorkspaceOpen(false);
     try {
-      await fetchFromApi('/users/workspace', { method: 'DELETE' });
-      toast.success('Workspace deleted. Signing you out...');
+      const res = await fetchFromApi('/users/workspace', { method: 'DELETE' });
+      if (res?.auth_deleted === false) {
+        toast.warning(
+          'Workspace deleted, but one or more auth accounts could not be removed. Signing you out...',
+        );
+      } else {
+        toast.success('Workspace deleted. Signing you out...');
+      }
       window.location.href = '/login';
     } catch (err: any) {
       toast.error(err?.message || 'Failed to delete workspace.');
@@ -49,6 +55,8 @@ export default function SettingsPage() {
   const [invites, setInvites] = useState<Invite[]>([]);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<'admin' | 'member' | 'viewer'>('member');
+  const [inviteToRevoke, setInviteToRevoke] = useState<string | null>(null);
+  const [isRevokeInviteOpen, setIsRevokeInviteOpen] = useState(false);
 
   // Weights state
   const [weights, setWeights] = useState<Weights>({
@@ -204,6 +212,27 @@ export default function SettingsPage() {
     }
   };
 
+  const handleRevokeInvite = (inviteId: string) => {
+    setInviteToRevoke(inviteId);
+    setIsRevokeInviteOpen(true);
+  };
+
+  const confirmRevokeInvite = async () => {
+    if (!inviteToRevoke) return;
+    const id = inviteToRevoke;
+    try {
+      await fetchFromApi(`/users/invites/${id}`, { method: 'DELETE' });
+      setInvites((prev) => prev.filter((inv) => inv.id !== id));
+      showStatus('Invitation revoked.');
+    } catch (err) {
+      console.error(err);
+      showStatus('Failed to revoke invitation.', true);
+    } finally {
+      setIsRevokeInviteOpen(false);
+      setInviteToRevoke(null);
+    }
+  };
+
   const handleRemoveMember = (memberId: string) => {
     setMemberToRemove(memberId);
     setIsConfirmOpen(true);
@@ -213,9 +242,13 @@ export default function SettingsPage() {
     if (!memberToRemove) return;
     const id = memberToRemove;
     try {
-      await fetchFromApi(`/users/members/${id}`, { method: 'DELETE' });
+      const res = await fetchFromApi(`/users/members/${id}`, { method: 'DELETE' });
       setMembers(members.filter((m) => m.id !== id));
-      showStatus('Member removed successfully.');
+      if (res?.auth_deleted === false) {
+        showStatus('Member removed, but their auth account could not be deleted.', true);
+      } else {
+        showStatus('Member removed successfully.');
+      }
     } catch (err) {
       console.error(err);
       showStatus('Failed to remove member.', true);
@@ -409,6 +442,7 @@ export default function SettingsPage() {
               saving={saving}
               currentUserRole={role}
               onInviteMember={handleInviteMember}
+              onRevokeInvite={handleRevokeInvite}
               onRemoveMember={handleRemoveMember}
             />
           )}
@@ -472,6 +506,21 @@ export default function SettingsPage() {
         onCancel={() => {
           setIsConfirmOpen(false);
           setMemberToRemove(null);
+        }}
+        isDanger={true}
+      />
+
+      {/* Confirm Revoke Invite Modal */}
+      <ConfirmModal
+        isOpen={isRevokeInviteOpen}
+        title="Revoke Pending Invitation"
+        description="Are you sure you want to revoke this invitation? The invite link will stop working immediately."
+        confirmLabel="Revoke"
+        cancelLabel="Cancel"
+        onConfirm={confirmRevokeInvite}
+        onCancel={() => {
+          setIsRevokeInviteOpen(false);
+          setInviteToRevoke(null);
         }}
         isDanger={true}
       />

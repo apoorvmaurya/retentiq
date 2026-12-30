@@ -310,6 +310,45 @@ router.post(
 );
 
 /**
+ * DELETE /api/users/invites/:id
+ * Revoke a pending organization invite (owner/admin only).
+ */
+router.delete(
+  '/invites/:id',
+  requireRole('owner', 'admin'),
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const id = req.params.id as string;
+      if (!isValidUuid(id)) {
+        res.status(400).json({ error: 'Invalid invite ID format', code: 'INVALID_ID' });
+        return;
+      }
+
+      const orgId = req.user!.org_id;
+      const deleted = await db
+        .delete(schema.invites)
+        .where(
+          and(
+            eq(schema.invites.id, id),
+            eq(schema.invites.orgId, orgId),
+            eq(schema.invites.status, 'pending'),
+          ),
+        )
+        .returning({ id: schema.invites.id });
+
+      if (deleted.length === 0) {
+        res.status(404).json({ error: 'Invite not found', code: 'NOT_FOUND' });
+        return;
+      }
+
+      res.json({ success: true, message: 'Invite revoked successfully' });
+    } catch (err) {
+      next(err);
+    }
+  },
+);
+
+/**
  * POST /api/users/invites/accept/:token
  * Atomically accept an invitation inside a transaction. Refuses to overwrite an
  * existing user who already belongs to a different organization.
@@ -560,24 +599,15 @@ router.delete(
         .delete(schema.users)
         .where(and(eq(schema.users.id, id), eq(schema.users.orgId, orgId)));
 
-      if (supabaseAdmin) {
-        try {
-          const { error: authDeleteErr } = await supabaseAdmin.auth.admin.deleteUser(id);
-          if (authDeleteErr && authDeleteErr.status !== 404) {
-            console.error(
-              '[Users] Failed to delete auth user after member removal:',
-              authDeleteErr.message,
-            );
-          }
-        } catch (authErr: any) {
-          console.error(
-            '[Users] Exception deleting auth user after member removal:',
-            authErr?.message,
-          );
-        }
-      }
+      const authDeleted = await deleteAuthUsers([id], 'member removal');
 
-      res.json({ success: true, message: 'Member removed successfully' });
+      res.json({
+        success: true,
+        auth_deleted: authDeleted,
+        message: authDeleted
+          ? 'Member removed successfully'
+          : 'Member removed, but their auth account could not be deleted.',
+      });
     } catch (err) {
       next(err);
     }
@@ -623,32 +653,54 @@ router.delete(
 
       await db.delete(schema.organizations).where(eq(schema.organizations.id, orgId));
 
-      if (supabaseAdmin && memberIds.length > 0) {
-        await Promise.allSettled(
-          memberIds.map(async (memberId) => {
-            try {
-              const { error: authDeleteErr } = await supabaseAdmin!.auth.admin.deleteUser(memberId);
-              if (authDeleteErr && authDeleteErr.status !== 404) {
-                console.error(
-                  `[Users] Failed to delete auth user ${memberId} after workspace delete:`,
-                  authDeleteErr.message,
-                );
-              }
-            } catch (authErr: any) {
-              console.error(
-                `[Users] Exception deleting auth user ${memberId} after workspace delete:`,
-                authErr?.message,
-              );
-            }
-          }),
-        );
-      }
+      const authDeleted = await deleteAuthUsers(memberIds, 'workspace delete');
 
-      res.json({ success: true, message: 'Workspace deleted successfully' });
+      res.json({
+        success: true,
+        auth_deleted: authDeleted,
+        message: authDeleted
+          ? 'Workspace deleted successfully'
+          : 'Workspace deleted, but one or more auth accounts could not be removed.',
+      });
     } catch (err) {
       next(err);
     }
   },
 );
+
+async function deleteAuthUsers(memberIds: string[], context: string): Promise<boolean> {
+  if (memberIds.length === 0) return true;
+
+  if (!supabaseAdmin) {
+    console.error(
+      `[Users] SUPABASE_SERVICE_ROLE_KEY is missing; skipping auth.users cleanup after ${context} for ${memberIds.length} user(s).`,
+    );
+    return false;
+  }
+
+  let allDeleted = true;
+  await Promise.allSettled(
+    memberIds.map(async (memberId) => {
+      try {
+        const { error: authDeleteErr } = await supabaseAdmin!.auth.admin.deleteUser(memberId);
+        if (authDeleteErr && authDeleteErr.status !== 404) {
+          allDeleted = false;
+          console.error(
+            `[Users] Failed to delete auth user ${memberId} after ${context}:`,
+            authDeleteErr.message,
+          );
+        }
+      } catch (authErr: any) {
+        allDeleted = false;
+        console.error(
+          `[Users] Exception deleting auth user ${memberId} after ${context}:`,
+          authErr?.message,
+        );
+      }
+    }),
+  );
+
+  return allDeleted;
+}
 
 export default router;
