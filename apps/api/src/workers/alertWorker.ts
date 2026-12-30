@@ -28,7 +28,7 @@ function escapeHtml(val: string): string {
     .replace(/'/g, '&#39;');
 }
 
-async function runWithAdvisoryLock(lockKey: number, fn: () => Promise<void>): Promise<void> {
+export async function runWithAdvisoryLock(lockKey: number, fn: () => Promise<void>): Promise<void> {
   let acquired = false;
   try {
     const res = await db.execute(sql`SELECT pg_try_advisory_lock(${lockKey}) AS locked`);
@@ -66,6 +66,10 @@ if (!host && process.env.NODE_ENV !== 'test') {
 const transportOptions: any = {
   host: host || 'smtp.mailtrap.io',
   port,
+  secure: port === 465,
+  ...(port === 587 ? { requireTLS: true } : {}),
+  connectionTimeout: 10000,
+  greetingTimeout: 10000,
 };
 
 if (user && pass && user !== 'your-smtp-username' && pass !== 'your-smtp-password') {
@@ -934,12 +938,16 @@ export function startAlertWorker() {
   });
   scheduledTasks.push(task4);
 
-  const task5 = cron.schedule('0 8 * * 1', async () => {
-    try {
-      await runWithAdvisoryLock(740005, sendWeeklyEmailDigest);
-    } catch (err: unknown) {
-      logger.error({ err: toAppError(err) }, '[AlertWorker] Weekly digest cron failed');
-    }
-  });
+  const task5 = cron.schedule(
+    '0 8 * * 1',
+    async () => {
+      try {
+        await runWithAdvisoryLock(740005, sendWeeklyEmailDigest);
+      } catch (err: unknown) {
+        logger.error({ err: toAppError(err) }, '[AlertWorker] Weekly digest cron failed');
+      }
+    },
+    { timezone: 'Asia/Kolkata' },
+  );
   scheduledTasks.push(task5);
 }

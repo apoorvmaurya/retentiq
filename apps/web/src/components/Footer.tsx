@@ -32,8 +32,9 @@ export default function Footer() {
               </span>
             </div>
             <p className="text-xs text-[#8B95AB] leading-relaxed max-w-sm mx-auto lg:mx-0">
-              AI-powered customer churn-intelligence platform built on Supabase, FastAPI, and OpenAI
-              GPT-OSS. Proactive customer health scoring and churn intelligence.
+              AI-powered customer churn-intelligence platform built on Supabase, FastAPI, and
+              Groq-hosted OpenAI GPT-OSS models. Proactive customer health scoring and churn
+              intelligence.
             </p>
 
             {/* Social Icons */}

@@ -26,7 +26,7 @@ export default function HelpCenterPage() {
       icon: <Key className="w-5 h-5 text-cyan-400" />,
       question: 'How do row-level security boundaries work?',
       answer:
-        'We use PostgreSQL Row-Level Security (RLS) on all data tables containing organization metadata. Backend transactions use authenticated user JWT claims to resolve queries. This guarantees that your customer data is mathematically isolated and can never leak to other organizations.',
+        'We use PostgreSQL Row-Level Security (RLS) on tenant tables alongside API-layer organization scoping backed by verified Supabase JWT claims, so each workspace only accesses its own records.',
     },
     {
       icon: <HelpCircle className="w-5 h-5 text-cyan-400" />,

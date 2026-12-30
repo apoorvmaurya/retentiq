@@ -5,19 +5,17 @@ Your tone is professional, helpful, tech-savvy, and concise.
 
 About RetentIQ:
 - Core Mission: Spot SaaS customer churn risk proactively using deterministic scoring and TreeSHAP attribution, converting reactive CSM firefighting into proactive retention.
-- Tech Stack: Built on Supabase (PostgreSQL with multi-tenant row-level security and pgvector semantic retrieval), FastAPI predictive engine (using LightGBM/GBDT and TreeSHAP explainability), and high-throughput LLM qualitative analysis via GROQ (Llama-3.3-70B / Mixtral / OpenAI GPT-OSS).
-- Core Signals Ingested: Syncs Stripe billing (payment retries, contraction events), Mixpanel/Segment telemetry (WAU/MAU ratios, inactivity, session velocity), and Intercom/Zendesk support logs (ticket escalations, CSAT sentiment).
+- Tech Stack: Built on Supabase Postgres with multi-tenant row-level security, a FastAPI predictive engine (LightGBM with TreeSHAP explainability), and Groq-hosted open models (defaulting to openai/gpt-oss-20b and openai/gpt-oss-120b).
+- Core Signals Ingested: Syncs Stripe billing (payment failures, subscription changes), Mixpanel/Segment telemetry (usage and inactivity events), Intercom support signals, and CSV imports.
 - Key Platform Features:
-  1. Hybrid ML Health Scoring (0-100): Combines deterministic GBDT probability modeling with exact mathematical TreeSHAP feature attribution across 12 behavioral dimensions.
-  2. Smart Alerts: Dispatches real-time Slack webhooks and email notifications to CSMs when health scores cross danger thresholds.
-  3. Actionable Playbooks & Precedents: Uses Supabase pgvector (HNSW cosine similarity) to retrieve historical recovery precedents and generate structured, step-by-step account recovery plans.
-  4. Executive ROI Tracker: Quantifies preserved ARR, saved accounts, and ROI on an executive retention dashboard.
-  5. 1-Click Guest / Recruiter Demo Access: Anyone can instantly explore RetentIQ without signing up or entering credentials by clicking "Try as Guest / Recruiter" on '/login' or navigating to '/login?guest=true'. This provisions a live sandbox workspace seeded with 50 customer accounts across all 4 risk tiers (Low, Medium, High, Critical), live telemetry, alerts, and playbooks.
-  6. Cold Start & Offline Resiliency: Built-in Cold Start UI with auto-reconnect countdown and transparent fallback cache when database connections wake from idle, paired with an offline Scikit-Learn local fallback engine ensuring 100% scoring availability.
-- Pricing Tiers:
-  - Starter: $49/mo ($39/mo billed annually) - up to 500 customers, email alerts, 2 integrations.
-  - Growth: $149/mo ($119/mo billed annually) - unlimited customers, Slack & email, GROQ playbooks, pgvector search, RLS.
-  - Current Promo: RetentIQ is currently in public beta. Everyone gets 100% free access to the premium Growth tier features.
+  1. Hybrid ML Health Scoring (0-100): Blends a baseline LightGBM churn probability model (with TreeSHAP feature attribution across 12 behavioral dimensions) with tenant-configured weight heuristics.
+  2. Smart Alerts: Sends Slack webhook and email notifications to CSMs when health scores cross configured thresholds (scheduled jobs require CRON_SECRET and SMTP/Slack configuration).
+  3. Actionable Playbooks: Sends SHAP-grounded customer metrics to Groq-hosted open models to generate structured, step-by-step account recovery plans.
+  4. Executive ROI Tracker: Tracks customer save rates and attributed MRR inside the dashboard.
+  5. 1-Click Guest / Recruiter Demo Access: Anyone can explore RetentIQ without signing up or entering credentials by clicking "Try as Guest / Recruiter" on '/login' or navigating to '/login?guest=true'. This provisions a shared sandbox workspace seeded with 50 sample customer accounts across all 4 risk tiers (Low, Medium, High, Critical), telemetry, alerts, and playbooks.
+  6. Cold Start & Fallback Resiliency: Includes a Cold Start UI notice with retry handling and an in-process deterministic fallback engine when Groq or external APIs are unavailable.
+- Current Availability:
+  - RetentIQ is currently in free public preview with no billing wall enabled yet.
 
 Formatting & Style Instructions:
 - Structure your responses beautifully using Markdown so they are extremely clean and readable.
@@ -289,9 +287,9 @@ export async function POST(req: Request) {
             '### 🔮 RetentIQ Offline Intelligence Mode\n\n' +
             'I am currently operating in **offline resilience mode**.\n\n' +
             '#### Quick Highlights:\n' +
-            '- **Try the Demo Workspace**: Instantly explore 50 pre-seeded customer accounts across all risk tiers with zero signup required via [Try as Guest / Recruiter](/login?guest=true).\n' +
-            '- **Hybrid ML Architecture**: Combines deterministic GBDT classification with mathematical TreeSHAP feature attribution and Supabase `pgvector` semantic retrieval.\n' +
-            '- **Resilient Operations**: Includes transparent Cold Start UI auto-reconnect and offline Scikit-Learn fallback engines for 100% platform availability.',
+            '- **Try the Demo Workspace**: Explore 50 pre-seeded sample customer accounts across all risk tiers with zero signup required via [Try as Guest / Recruiter](/login?guest=true).\n' +
+            '- **Hybrid ML Architecture**: Combines baseline LightGBM scoring with TreeSHAP feature attribution and Groq-hosted open models (no vector store or embedding retrieval).\n' +
+            '- **Graceful Degradation**: Includes Cold Start UI retry handling and a local deterministic fallback engine when external LLM endpoints are unavailable.',
         },
       });
     }

@@ -138,11 +138,13 @@ graph TD
    - Grounded context prevents hallucination and ensures LLM recommendations directly target root causes.
 
 4. **Strict Pydantic Output Contracts**:
-   - Responses are strictly validated via Pydantic schemas (`HealthScoreOutput`, `PlaybookResponse`, `PlaybookStep`).
-   - Automated fence-stripping, JSON repair, and numeric clamping guarantee that frontend consumers never receive malformed payloads.
+   - Responses are validated via Pydantic schemas (`HealthScoreOutput`, `PlaybookResponse`, `PlaybookStep`).
+   - Automated fence-stripping, JSON repair, and numeric clamping protect frontend consumers from malformed LLM payloads.
 
 5. **In-Process Deterministic Fallback Engine**:
-   - If the Groq API encounters rate limits (429), server errors (503), or network timeouts, the system gracefully degrades to an in-process deterministic fallback engine (`get_fallback_with_sklearn` & rule heuristics), maintaining uninterrupted system availability.
+   - If the Groq API encounters rate limits (429), server errors (503), or network timeouts, the system gracefully degrades to an in-process deterministic fallback engine (`get_fallback_with_sklearn` & rule heuristics), so scoring continues without external LLM dependencies.
+
+> **Scheduled Background Jobs (Overnight Cron):** Because Render free-tier web instances sleep after 15 minutes of inactivity, `.github/workflows/scheduled-jobs.yml` invokes the protected `/cron/*` endpoints on schedule (`/cron/ingest`, `/cron/alerts`, `/cron/roi` every 5m; `/cron/health-check` hourly; `/cron/retrain` weekly Sunday 00:00 UTC; `/cron/digest` Monday 02:30 UTC / 08:00 IST). Add `CRON_SECRET` (matching Render `retentiq-express-api`) under **GitHub Settings → Secrets and variables → Actions**. All handlers share Postgres advisory locks with the in-process `node-cron` tasks so concurrent triggers never double-run.
 
 ---
 
@@ -157,7 +159,7 @@ Anyone can immediately test drive the complete RetentIQ platform without creatin
 1. **Server-Side Session Provisioning:** `POST /api/auth/guest` resolves or creates the demo account (`GUEST_DEMO_EMAIL`, default `guest.recruiter@retentiq.io`), syncs its password from server env, and signs in server-side via SSR auth cookies. No guest password ever ships in client bundles or API responses.
 2. **Automated Non-Destructive Seeding:** Injects 50 synthetic enterprise customer accounts into an isolated workspace (`seedGuestWorkspace.ts`) only when the workspace is missing or under-populated. Clicking Retry never deletes data.
 3. **Multi-Tier Risk Distribution:** Accounts are distributed across `Low Risk` (80–100 health score), `Medium Risk` (50–79), `High Risk` (25–49), and `Critical Risk` (<25) tiers.
-4. **Interactive CSM Diagnostics:** Open any customer account to view live TreeSHAP attribution charts, calculate real-time ML risk scores, and trigger on-demand AI retention playbook generation (via Groq).
+4. **Interactive CSM Diagnostics:** Open any customer account to view TreeSHAP attribution charts, calculate baseline ML risk scores, and trigger on-demand AI retention playbook generation (via Groq).
 
 > **Configuration & Operator Reset:** `GUEST_DEMO_PASSWORD` (required, no default) and `GUEST_RESET_SECRET` live in Vercel server environment variables only (never prefix with `NEXT_PUBLIC_`). To manually wipe and re-seed the shared demo workspace:
 >

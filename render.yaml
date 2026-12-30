@@ -71,3 +71,15 @@ services:
         sync: false
       - key: LOG_LEVEL
         value: INFO
+
+# Note: Overnight scheduling is wired for free via `.github/workflows/scheduled-jobs.yml`
+# (requires CRON_SECRET set in GitHub Actions secrets). If you upgrade to paid Render Cron Jobs,
+# replace or supplement with type: cron services calling each endpoint with:
+#   curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://retentiq-express-api.onrender.com/cron/<job>
+# Schedules (UTC):
+#   - ingest:       */5 * * * *   -> /cron/ingest
+#   - alerts:       */5 * * * *   -> /cron/alerts
+#   - roi:          */5 * * * *   -> /cron/roi
+#   - health-check: 0 * * * *     -> /cron/health-check
+#   - retrain:      0 0 * * 0     -> /cron/retrain
+#   - digest:       30 2 * * 1    -> /cron/digest (Monday 08:00 IST)

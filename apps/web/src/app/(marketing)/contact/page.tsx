@@ -88,8 +88,8 @@ export default function ContactPage() {
             transition={{ duration: 0.6, delay: 0.2 }}
             className="text-xs sm:text-sm md:text-base text-slate-400 leading-relaxed max-w-2xl mx-auto"
           >
-            Have questions about our predictive algorithms, third-party integrations, or enterprise
-            SLAs? Reach out and we'll reply within 24 hours.
+            Have questions about how RetentIQ works, integrations, or self-hosting? Reach out and
+            we&apos;ll get back to you as soon as possible.
           </motion.p>
         </div>
 
@@ -111,10 +111,10 @@ export default function ContactPage() {
                       General Support
                     </span>
                     <a
-                      href="mailto:support@retentiq.com"
+                      href="mailto:support@retentiq.io"
                       className="text-xs font-semibold text-slate-300 hover:text-white transition-colors"
                     >
-                      support@retentiq.com
+                      support@retentiq.io
                     </a>
                   </div>
                 </div>
@@ -124,10 +124,10 @@ export default function ContactPage() {
                   </div>
                   <div>
                     <span className="text-[10px] text-slate-500 block font-bold uppercase">
-                      Slack Support
+                      Slack Alerts
                     </span>
                     <span className="text-xs font-semibold text-slate-300">
-                      Community channel for Growth tier customers
+                      Bring-your-own Slack webhook for churn alerts
                     </span>
                   </div>
                 </div>

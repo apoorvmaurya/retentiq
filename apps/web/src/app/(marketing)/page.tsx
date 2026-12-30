@@ -20,6 +20,7 @@ import {
 import Navbar from '@/components/Navbar';
 import Footer from '@/components/Footer';
 import Image from 'next/image';
+import Link from 'next/link';
 import RoiCalculator from '@/components/RoiCalculator';
 
 import Counter from '@/components/marketing/Counter';
@@ -29,9 +30,9 @@ import TimelineNode from '@/components/marketing/TimelineNode';
 export default function MarketingPage() {
   const [tickerIndex, setTickerIndex] = useState(0);
   const tickerItems = [
-    '~8% avg monthly B2B churn',
-    '$1.6B lost annually in SaaS',
-    '68% of teams miss the warning signals',
+    'LightGBM + TreeSHAP scoring',
+    '50-account live sandbox demo',
+    'Multi-tenant Postgres RLS',
   ];
 
   // Stat ticker timing
@@ -654,19 +655,23 @@ export default function MarketingPage() {
             transition={{ duration: 0.7 }}
             className="md:col-span-6"
           >
-            <SpotlightCard className="p-8 bg-white/1 flex flex-col items-center justify-center gap-2">
-              <span className="text-[10px] text-slate-500 font-bold uppercase tracking-widest">
-                Total Revenue Recovered
+            <SpotlightCard className="p-8 bg-white/1 flex flex-col items-center justify-center gap-2 text-center">
+              <span className="text-[10px] text-cyan-400 font-bold uppercase tracking-widest px-2.5 py-0.5 rounded-full bg-cyan-500/10 border border-cyan-500/20">
+                Sample Demo Workspace
               </span>
-              <h4
-                className="font-serif text-5xl font-black text-[#00D4FF]"
-                aria-label="Over $438,900 recovered"
-              >
-                $<Counter value={438900} duration={2} />
+              <h4 className="font-serif text-3xl sm:text-4xl font-normal text-[#F8F6F0] mt-1">
+                MRR At Risk &amp; Saved
               </h4>
-              <span className="text-[10px] text-emerald-400 flex items-center gap-1 mt-1 font-semibold">
-                <ArrowUpRight className="w-3.5 h-3.5" /> +$42,800 saved this week
-              </span>
+              <p className="text-xs text-slate-400 max-w-xs leading-relaxed">
+                Explore real calculations across 50 pre-seeded sample accounts — no fabricated
+                customer revenue claims.
+              </p>
+              <Link
+                href="/login?guest=true"
+                className="text-[11px] text-[#00D4FF] hover:underline flex items-center gap-1 mt-1 font-semibold"
+              >
+                Open live sandbox <ArrowUpRight className="w-3.5 h-3.5" />
+              </Link>
             </SpotlightCard>
           </motion.div>
         </div>
@@ -690,12 +695,12 @@ export default function MarketingPage() {
             >
               <h3
                 className="font-serif text-5xl md:text-6xl text-transparent bg-clip-text bg-linear-to-r from-[#00D4FF] to-cyan-400 font-normal tracking-tight"
-                aria-label="8 percent"
+                aria-label="12 behavioral signals"
               >
-                <Counter value={8} suffix="%" />
+                <Counter value={12} />
               </h3>
               <p className="text-xs text-[#8B95AB] uppercase tracking-wider font-bold max-w-50 mx-auto">
-                Average Monthly B2B Churn Rate
+                Behavioral Signals Scored
               </p>
             </motion.div>
 
@@ -707,12 +712,12 @@ export default function MarketingPage() {
             >
               <h3
                 className="font-serif text-5xl md:text-6xl text-transparent bg-clip-text bg-linear-to-r from-[#00D4FF] to-cyan-400 font-normal tracking-tight"
-                aria-label="25 times"
+                aria-label="4 risk tiers"
               >
-                <Counter value={25} suffix="x" />
+                <Counter value={4} />
               </h3>
               <p className="text-xs text-[#8B95AB] uppercase tracking-wider font-bold max-w-50 mx-auto">
-                Cost to Acquire vs Retain Customers
+                Risk Tiers (Low to Critical)
               </p>
             </motion.div>
 
@@ -724,12 +729,12 @@ export default function MarketingPage() {
             >
               <h3
                 className="font-serif text-5xl md:text-6xl text-transparent bg-clip-text bg-linear-to-r from-[#00D4FF] to-cyan-400 font-normal tracking-tight"
-                aria-label="68 percent"
+                aria-label="50 sample demo accounts"
               >
-                <Counter value={68} suffix="%" />
+                <Counter value={50} />
               </h3>
               <p className="text-xs text-[#8B95AB] uppercase tracking-wider font-bold max-w-50 mx-auto">
-                SaaS Teams Missing Churn Signals
+                Sample Accounts in Live Demo
               </p>
             </motion.div>
           </div>
