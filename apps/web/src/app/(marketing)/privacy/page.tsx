@@ -168,11 +168,13 @@ export default function PrivacyPolicyPage() {
                 </li>
                 <li>
                   <strong className="text-white">Groq AI Enrichment:</strong> To enrich numerical
-                  data with qualitative summaries, we send temporary, anonymized customer support
-                  ticket summaries and telemetry factors to the Groq API (powered by high-throughput
-                  open-weight models including GPT-OSS and Llama-3.3) to generate qualitative risk
-                  explanations and suggested playbooks. We enforce strict data policies with Groq to
-                  prevent your data from being retained or used to train public LLM models.
+                  data with qualitative summaries, we send structured telemetry metrics and risk
+                  drivers to the Groq API (defaulting to open-weight models{' '}
+                  <code className="text-cyan-400">openai/gpt-oss-20b</code> and{' '}
+                  <code className="text-cyan-400">openai/gpt-oss-120b</code>) to generate risk
+                  explanations and suggested playbooks. Processing by Groq is governed by
+                  Groq&apos;s published API terms and data handling policies; RetentIQ does not
+                  currently maintain a custom zero-data-retention agreement with Groq.
                 </li>
               </ul>
             </section>
@@ -256,10 +258,12 @@ export default function PrivacyPolicyPage() {
                 7. Data Retention &amp; Deletion
               </h2>
               <p>
-                We retain client telemetry and customer logs only as long as your workspace account
-                is active. If a workspace remains inactive for more than 180 consecutive days or is
-                explicitly closed, all associated tables, health histories, and configuration values
-                are purged permanently from our production databases within 30 days.
+                We retain client telemetry and customer logs while your workspace account remains
+                active. We do not currently run an automated inactivity purge job. When a workspace
+                owner permanently deletes a workspace from Settings (or submits a deletion request
+                to support@retentiq.io), associated organization rows, health histories, and user
+                records are deleted from our production database (and backups expire according to
+                our database provider&apos;s retention schedule).
               </p>
             </section>
 

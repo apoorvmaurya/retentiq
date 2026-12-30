@@ -3,7 +3,7 @@ import { db, schema } from '../lib/db.js';
 import { eq, and, gt, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { validateBody } from '../middleware/validate.js';
-import { requireRole } from '../middleware/auth.js';
+import { requireRole, supabaseAdmin } from '../middleware/auth.js';
 import { getPrimaryAppUrl, hashInviteToken, isValidUuid } from '../lib/security.js';
 import nodemailer from 'nodemailer';
 import { v4 as uuidv4 } from 'uuid';
@@ -154,6 +154,10 @@ const pass = process.env.SMTP_PASS;
 const transportOptions: any = {
   host,
   port,
+  secure: port === 465,
+  ...(port === 587 ? { requireTLS: true } : {}),
+  connectionTimeout: 10000,
+  greetingTimeout: 10000,
 };
 
 if (user && pass && user !== 'your-smtp-username' && pass !== 'your-smtp-password') {
@@ -275,6 +279,7 @@ router.post(
       const appUrl = getPrimaryAppUrl();
       const inviteLink = `${appUrl}/signup?token=${encodeURIComponent(token)}`;
 
+      let emailSent = true;
       try {
         await transporter.sendMail({
           from: process.env.SMTP_FROM || 'noreply@retentiq.io',
@@ -293,10 +298,11 @@ router.post(
         `,
         });
       } catch (mailErr: any) {
+        emailSent = false;
         console.error('[Invites] Failed to send email invite:', mailErr.message);
       }
 
-      res.status(201).json(newInvite);
+      res.status(201).json({ ...newInvite, email_sent: emailSent });
     } catch (err) {
       next(err);
     }
@@ -554,6 +560,23 @@ router.delete(
         .delete(schema.users)
         .where(and(eq(schema.users.id, id), eq(schema.users.orgId, orgId)));
 
+      if (supabaseAdmin) {
+        try {
+          const { error: authDeleteErr } = await supabaseAdmin.auth.admin.deleteUser(id);
+          if (authDeleteErr && authDeleteErr.status !== 404) {
+            console.error(
+              '[Users] Failed to delete auth user after member removal:',
+              authDeleteErr.message,
+            );
+          }
+        } catch (authErr: any) {
+          console.error(
+            '[Users] Exception deleting auth user after member removal:',
+            authErr?.message,
+          );
+        }
+      }
+
       res.json({ success: true, message: 'Member removed successfully' });
     } catch (err) {
       next(err);
@@ -592,7 +615,35 @@ router.delete(
         return;
       }
 
+      const memberRows = await db
+        .select({ id: schema.users.id })
+        .from(schema.users)
+        .where(eq(schema.users.orgId, orgId));
+      const memberIds = memberRows.map((m) => m.id);
+
       await db.delete(schema.organizations).where(eq(schema.organizations.id, orgId));
+
+      if (supabaseAdmin && memberIds.length > 0) {
+        await Promise.allSettled(
+          memberIds.map(async (memberId) => {
+            try {
+              const { error: authDeleteErr } = await supabaseAdmin!.auth.admin.deleteUser(memberId);
+              if (authDeleteErr && authDeleteErr.status !== 404) {
+                console.error(
+                  `[Users] Failed to delete auth user ${memberId} after workspace delete:`,
+                  authDeleteErr.message,
+                );
+              }
+            } catch (authErr: any) {
+              console.error(
+                `[Users] Exception deleting auth user ${memberId} after workspace delete:`,
+                authErr?.message,
+              );
+            }
+          }),
+        );
+      }
+
       res.json({ success: true, message: 'Workspace deleted successfully' });
     } catch (err) {
       next(err);

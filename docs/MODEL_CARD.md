@@ -2,7 +2,7 @@
 
 ## Model Details
 
-- **Architecture**: Hybrid ensemble combining **Gradient Boosting / LightGBM** for numerical telemetry scoring with **Groq LLMs** (e.g. `openai/gpt-oss-120b`, `openai/gpt-oss-20b`, and `llama-3.3-70b-versatile`) for contextual reasoning, risk factor extraction, and prescriptive retention playbook generation.
+- **Architecture**: Hybrid ensemble combining **LightGBM** for numerical telemetry scoring with **Groq-hosted open models** (defaulting to `openai/gpt-oss-20b` and `openai/gpt-oss-120b`, with optional fallback to `llama-3.3` / `llama-3.1` if unavailable) for contextual reasoning, risk factor extraction, and prescriptive retention playbook generation.
 - **Model Version**: 1.2.0
 - **Primary Use**: B2B SaaS Customer Churn Risk Prediction and Account Health Diagnosis.
 - **Frameworks**: `scikit-learn`, `lightgbm`, `fastapi`, `groq-python`, `pydantic`.
@@ -11,9 +11,17 @@
 
 ## Intended Use & Applications
 
-- **Real-Time Health Scoring**: Generates customer health scores (0–100) and churn probability estimations (0.0–1.0).
-- **Explainability**: Computes exact `TreeExplainer` SHAP (SHapley Additive exPlanations) values to isolate the top contributing risk factors per customer.
-- **Automated Retention Playbooks**: Delivers actionable 3-step intervention strategies for Customer Success teams tailored to telemetry anomalies.
+- **Health Scoring**: Generates customer health scores (0–100) and churn probability estimations (0.0–1.0) intended for human-in-the-loop Customer Success review.
+- **Explainability**: Computes `TreeExplainer` SHAP (SHapley Additive exPlanations) values to surface the top contributing risk factors per customer.
+- **Retention Playbooks**: Drafts actionable 3-step intervention strategies for Customer Success teams tailored to telemetry signals.
+
+---
+
+## Training Data & Evaluation Limitations
+
+- **Rule-Generated Synthetic Baseline Labels**: When no production churn history exists on disk, the baseline LightGBM classifier (`apps/ai-service/classifier.py`) trains on a synthetic dataset whose churn labels are generated from deterministic risk rules (`risk + N(0, 0.05) > 0.50`). It is not trained on real customer churn outcomes.
+- **Unevaluated Score Blend**: The final customer health score (`apps/ai-service/scoring.py`) uses a fixed `0.5 * base_score + 0.5 * weighted_score` blend combining the ML base score with tenant-configured heuristic weights. That blend has **no held-out evaluation**.
+- **No Validated Accuracy Claims**: RetentIQ does not publish accuracy, precision, recall, F1, or ROC-AUC claims for real-world churn prediction. Treat all scores as an interpretable **baseline**, and validate against labeled historical outcomes once your workspace accumulates real churn events.
 
 ---
 
@@ -40,4 +48,4 @@ If Groq LLM inference is temporarily unavailable or rate-limited:
 
 1. The service automatically falls back to deterministic **LightGBM** (`scikit-learn-local` label) probability scoring with rule-based explanation templates.
 2. Health scores are clamped strictly between 0 and 100 with `NaN`/`inf` protection and Pydantic validation.
-3. Rule-based risk factor templates are synthesized to maintain continuous dashboard uptime.
+3. Rule-based risk factor templates are synthesized so scoring continues without external LLM calls.

@@ -3,9 +3,11 @@ import crypto from 'crypto';
 import { processIngestionJobs } from '../workers/ingestionWorker.js';
 import {
   checkAndDeliverAlerts,
+  runRoiAggregation,
   checkIntegrationsHealth,
   triggerModelRetrain,
   sendWeeklyEmailDigest,
+  runWithAdvisoryLock,
 } from '../workers/alertWorker.js';
 
 const router = Router();
@@ -37,7 +39,7 @@ router.use((req, res, next) => {
 router.get('/ingest', async (req, res) => {
   try {
     console.log('[Cron] Triggered ingestion queue processing...');
-    await processIngestionJobs();
+    await runWithAdvisoryLock(740006, processIngestionJobs);
     res.json({ status: 'success', message: 'Ingestion queue processed' });
   } catch (err) {
     console.error('[Cron] Ingestion queue processing failed:', err);
@@ -49,10 +51,22 @@ router.get('/ingest', async (req, res) => {
 router.get('/alerts', async (req, res) => {
   try {
     console.log('[Cron] Triggered alert checks...');
-    await checkAndDeliverAlerts();
+    await runWithAdvisoryLock(740001, checkAndDeliverAlerts);
     res.json({ status: 'success', message: 'Alerts processed' });
   } catch (err) {
     console.error('[Cron] Alert checks failed:', err);
+    res.status(500).json({ error: 'Cron job failed' });
+  }
+});
+
+// GET /cron/roi - Aggregates ROI metrics
+router.get('/roi', async (req, res) => {
+  try {
+    console.log('[Cron] Triggered ROI aggregation...');
+    await runWithAdvisoryLock(740002, runRoiAggregation);
+    res.json({ status: 'success', message: 'ROI aggregation processed' });
+  } catch (err) {
+    console.error('[Cron] ROI aggregation failed:', err);
     res.status(500).json({ error: 'Cron job failed' });
   }
 });
@@ -61,7 +75,7 @@ router.get('/alerts', async (req, res) => {
 router.get('/health-check', async (req, res) => {
   try {
     console.log('[Cron] Triggered integrations health check...');
-    await checkIntegrationsHealth();
+    await runWithAdvisoryLock(740003, checkIntegrationsHealth);
     res.json({ status: 'success', message: 'Integrations health checked' });
   } catch (err) {
     console.error('[Cron] Integrations health check failed:', err);
@@ -73,7 +87,7 @@ router.get('/health-check', async (req, res) => {
 router.get('/retrain', async (req, res) => {
   try {
     console.log('[Cron] Triggered weekly ML retraining...');
-    await triggerModelRetrain();
+    await runWithAdvisoryLock(740004, triggerModelRetrain);
     res.json({ status: 'success', message: 'Weekly retraining triggered' });
   } catch (err) {
     console.error('[Cron] Weekly retraining failed:', err);
@@ -85,7 +99,7 @@ router.get('/retrain', async (req, res) => {
 router.get('/digest', async (req, res) => {
   try {
     console.log('[Cron] Triggered weekly Monday email digest...');
-    await sendWeeklyEmailDigest();
+    await runWithAdvisoryLock(740005, sendWeeklyEmailDigest);
     res.json({ status: 'success', message: 'Weekly digest sent' });
   } catch (err) {
     console.error('[Cron] Weekly digest failed:', err);

@@ -193,6 +193,10 @@ export async function completeOnboarding(data: OnboardingData) {
       const transportOptions: any = {
         host,
         port,
+        secure: port === 465,
+        ...(port === 587 ? { requireTLS: true } : {}),
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
       };
 
       if (user && pass && user !== 'your-smtp-username' && pass !== 'your-smtp-password') {
@@ -205,6 +209,8 @@ export async function completeOnboarding(data: OnboardingData) {
         .split(',')[0]
         .trim()
         .replace(/\/+$/, '');
+
+      const failedInvites: string[] = [];
 
       for (const email of uniqueTeamEmails) {
         const token = uuidv4();
@@ -224,6 +230,7 @@ export async function completeOnboarding(data: OnboardingData) {
 
         if (inviteError) {
           console.error(`Failed to create invite record for ${email}:`, inviteError);
+          failedInvites.push(email);
           continue;
         }
 
@@ -253,8 +260,17 @@ export async function completeOnboarding(data: OnboardingData) {
           });
         } catch (mailErr: any) {
           console.error(`Failed to send email invite to ${email}:`, mailErr.message);
+          failedInvites.push(email);
         }
       }
+
+      // Revalidate routes
+      revalidatePath('/', 'layout');
+
+      return {
+        success: true,
+        ...(failedInvites.length > 0 ? { failedInvites } : {}),
+      };
     }
 
     // Revalidate routes

@@ -140,7 +140,7 @@ async def dispatch_slack_alert(payload: AlertPayload):
 <p>When a client queries the database, Supabase automatically intercepts the request, evaluates the user's JSON Web Token (JWT), and applies the corresponding policy context directly in PostgreSQL.</p>
 
 <h2>Writing Secure RLS Policies</h2>
-<p>Here is an example of a policy securing customer health telemetry. This policy guarantees that users can only select customer logs belonging to their own organization:</p>
+<p>Here is an example of a policy securing customer health telemetry. This policy restricts users to selecting customer logs belonging to their own organization:</p>
 
 <pre><code>
 -- Enable RLS on the table

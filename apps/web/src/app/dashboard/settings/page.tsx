@@ -188,7 +188,14 @@ export default function SettingsPage() {
       });
       setInvites([...invites, result]);
       setInviteEmail('');
-      showStatus('Invitation sent successfully! ✓');
+      if (result?.email_sent === false) {
+        showStatus(
+          'Invite saved, but email delivery failed. Check SMTP settings or revoke & retry.',
+          true,
+        );
+      } else {
+        showStatus('Invitation sent successfully! ✓');
+      }
     } catch (err) {
       console.error(err);
       showStatus('Failed to send invitation.', true);

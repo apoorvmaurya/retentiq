@@ -190,24 +190,27 @@ export default function DocumentationPage() {
               <div className="flex items-center gap-2.5">
                 <Brain className="w-5 h-5 text-cyan-400 shrink-0" />
                 <h2 className="font-serif text-lg sm:text-2xl text-white font-normal">
-                  5. TreeSHAP Mathematical Attribution & Supabase pgvector
+                  5. TreeSHAP Mathematical Attribution &amp; Groq Playbooks
                 </h2>
               </div>
               <p>
-                RetentIQ eliminates opaque &quot;black box&quot; churn scores through mathematical
-                game theory and semantic vector retrieval:
+                RetentIQ pairs deterministic scoring with game-theoretic explainability and LLM
+                synthesis:
               </p>
               <ul className="list-disc pl-5 space-y-2">
                 <li>
-                  <strong className="text-white">TreeSHAP Explainability:</strong> Computes exact
-                  Shapley force values across 12 behavioral dimensions (including 7d/14d/30d login
-                  velocities, feature adoption slope, and dunning retries) isolating the precise
-                  root causes behind every score spike.
+                  <strong className="text-white">TreeSHAP Explainability:</strong> Computes Shapley
+                  values across 12 behavioral dimensions (including 7d/14d/30d login velocities,
+                  feature adoption ratio, and billing failure events) to surface the top drivers
+                  behind each baseline score.
                 </li>
                 <li>
-                  <strong className="text-white">Supabase pgvector Retrieval:</strong> High-risk
-                  accounts are embedded into a vector space with HNSW cosine indexing to retrieve
-                  proven recovery playbooks from historically preserved customer precedents.
+                  <strong className="text-white">Groq-Hosted Open Models:</strong> Risk drivers and
+                  telemetry summaries are sent directly to Groq-hosted open models (defaulting to{' '}
+                  <code className="text-cyan-400">openai/gpt-oss-20b</code> and{' '}
+                  <code className="text-cyan-400">openai/gpt-oss-120b</code>) to draft structured
+                  recovery explanations and 3-step playbooks. There is no vector database or
+                  embedding retrieval step.
                 </li>
               </ul>
             </section>
@@ -217,23 +220,22 @@ export default function DocumentationPage() {
               <div className="flex items-center gap-2.5">
                 <ShieldCheck className="w-5 h-5 text-cyan-400 shrink-0" />
                 <h2 className="font-serif text-lg sm:text-2xl text-white font-normal">
-                  6. Cold Start Resiliency & Fallback Guarantee
+                  6. Cold Start Handling &amp; Deterministic Fallback
                 </h2>
               </div>
               <p>
-                In the event of database wake delays or external AI service rate limits (HTTP
-                429/503), RetentIQ provides a two-layer fault-tolerance guarantee:
+                When hosted services wake from idle or external LLM endpoints return errors (HTTP
+                429/503), RetentIQ degrades gracefully:
               </p>
               <ul className="list-disc pl-5 space-y-2">
                 <li>
-                  <strong className="text-white">Cold Start UI Banner:</strong> Transparent retry
-                  countdown with exponential backoff and seamless local cache fallbacks so dashboard
-                  navigation never crashes.
+                  <strong className="text-white">Cold Start UI Notice:</strong> Displays a clear
+                  retry state with backoff so users can wait for sleeping services to come online.
                 </li>
                 <li>
-                  <strong className="text-white">Local Scikit-Learn Fallback Engine:</strong>{' '}
-                  In-process scoring engine that generates calibrated health scores and risk factors
-                  with zero external API dependencies.
+                  <strong className="text-white">Local Deterministic Fallback:</strong> When Groq is
+                  unavailable or unconfigured, the AI service falls back to local LightGBM scoring
+                  and rule-based explanation templates without external LLM dependencies.
                 </li>
               </ul>
             </section>

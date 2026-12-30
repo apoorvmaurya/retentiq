@@ -101,6 +101,10 @@ export async function POST(request: Request) {
       const transporter = nodemailer.createTransport({
         host: smtpHost,
         port: smtpPort,
+        secure: smtpPort === 465,
+        ...(smtpPort === 587 ? { requireTLS: true } : {}),
+        connectionTimeout: 10000,
+        greetingTimeout: 10000,
         auth: { user: smtpUser, pass: smtpPass },
       });
       await transporter.sendMail({

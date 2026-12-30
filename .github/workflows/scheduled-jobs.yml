@@ -1,0 +1,81 @@
+name: Scheduled Background Jobs
+
+on:
+  schedule:
+    # Free overnight runner for Render free-tier instances that sleep after 15m idle.
+    # All endpoints are guarded by CRON_SECRET and Postgres advisory locks.
+    - cron: '*/5 * * * *' # Ingest queue, alert checks, and ROI aggregation
+    - cron: '0 * * * *' # Integration health check
+    - cron: '0 0 * * 0' # Weekly ML model retrain (Sunday 00:00 UTC)
+    - cron: '30 2 * * 1' # Weekly digest (Monday 02:30 UTC = 08:00 IST)
+  workflow_dispatch:
+    inputs:
+      job:
+        description: 'Job endpoint to trigger manually'
+        required: false
+        default: 'all-frequent'
+        type: choice
+        options:
+          - all-frequent
+          - ingest
+          - alerts
+          - roi
+          - health-check
+          - retrain
+          - digest
+
+permissions: {}
+
+concurrency:
+  group: scheduled-jobs-${{ github.event.schedule || github.event.inputs.job || 'manual' }}
+  cancel-in-progress: false
+
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Trigger Express API cron endpoints
+        env:
+          API_URL: ${{ secrets.API_URL || 'https://retentiq-express-api.onrender.com' }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          SCHEDULE: ${{ github.event.schedule }}
+          MANUAL_JOB: ${{ github.event.inputs.job }}
+        run: |
+          if [ -z "$CRON_SECRET" ]; then
+            echo "WARNING: CRON_SECRET secret is not set in GitHub Actions."
+            echo "Add CRON_SECRET (matching Render retentiq-express-api) under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+
+          BASE="${API_URL%/}"
+          call_cron() {
+            local path="$1"
+            echo "Triggering ${BASE}/cron/${path} ..."
+            curl -sS -f --connect-timeout 15 --max-time 60 --retry 2 --retry-delay 5 \
+              -H "Authorization: Bearer ${CRON_SECRET}" \
+              "${BASE}/cron/${path}"
+            echo ""
+          }
+
+          if [ -n "$MANUAL_JOB" ] && [ "$MANUAL_JOB" != "all-frequent" ]; then
+            call_cron "$MANUAL_JOB"
+            exit 0
+          fi
+
+          case "$SCHEDULE" in
+            '0 * * * *')
+              call_cron "health-check"
+              ;;
+            '0 0 * * 0')
+              call_cron "retrain"
+              ;;
+            '30 2 * * 1')
+              call_cron "digest"
+              ;;
+            *)
+              call_cron "ingest"
+              call_cron "alerts"
+              call_cron "roi"
+              ;;
+          esac

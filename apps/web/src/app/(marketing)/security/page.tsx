@@ -150,8 +150,8 @@ export default function SecurityPage() {
                 </li>
                 <li>
                   <strong className="text-white">Data at Rest:</strong> Database backups and block
-                  storage volumes are encrypted using military-grade AES-256 standards. Database
-                  passwords and user logins are processed securely using bcrypt hashes.
+                  storage volumes are encrypted at rest by our managed database provider (Supabase),
+                  and user authentication is handled by Supabase Auth.
                 </li>
               </ul>
             </section>
@@ -159,40 +159,42 @@ export default function SecurityPage() {
             {/* Section 4 */}
             <section id="secrets" className="space-y-4 scroll-mt-32">
               <h2 className="font-serif text-xl md:text-2xl text-white font-normal">
-                4. Secrets & API Keys Protection
+                4. Secrets &amp; API Keys Protection
               </h2>
               <p>
-                To aggregate usage indicators, RetentIQ requires API credentials for Mixpanel,
-                Intercom, and Stripe.
+                To aggregate usage indicators, RetentIQ stores credentials for connected
+                integrations (such as Stripe, Intercom, Mixpanel, Segment, HubSpot, and Salesforce).
               </p>
               <p>
-                All workspace credentials and third-party secrets are encrypted before database
-                storage using database-level secret keys. These keys are held in environment
-                variables, and the database only exposes raw credentials through stored routines
-                that are tightly restricted.
+                Integration credentials and secrets are encrypted in the Express API using
+                AES-256-GCM (random salt envelope keyed by{' '}
+                <code className="text-cyan-400">ENCRYPTION_KEY</code>) before database storage.
+                Runtime keys live in server environment variables only and are never sent to the
+                browser.
               </p>
             </section>
 
             {/* Section 5 */}
             <section id="ai-privacy" className="space-y-4 scroll-mt-32">
               <h2 className="font-serif text-xl md:text-2xl text-white font-normal">
-                5. Groq LLM Safeguards
+                5. Groq LLM Processing
               </h2>
               <p>
-                To generate qualitative risk playbooks, RetentIQ leverages the Groq API (powered by
-                high-throughput open-weight models including GPT-OSS and Llama-3.3).
+                To generate qualitative risk explanations and recovery playbooks, RetentIQ calls the
+                Groq API (defaulting to open-weight models{' '}
+                <code className="text-cyan-400">openai/gpt-oss-20b</code> and{' '}
+                <code className="text-cyan-400">openai/gpt-oss-120b</code>).
               </p>
-              <p>To protect privacy during this processing:</p>
+              <p>To limit exposure during this processing:</p>
               <ul className="list-disc pl-5 space-y-2">
                 <li>
-                  We do not transmit personal customer details (such as names, addresses, or phone
-                  numbers) to the LLM. We only send structured numerical metrics and anonymized
-                  ticket texts.
+                  Prompts focus on structured telemetry metrics, TreeSHAP feature contributions, and
+                  account-level risk context rather than raw billing credentials or secrets.
                 </li>
                 <li>
-                  Our enterprise service level agreement enforces zero-data-retention on Groq's
-                  APIs, meaning they do not store, cache, or use our prompts for training public
-                  models.
+                  Requests sent to Groq are governed by Groq&apos;s published API terms and data
+                  handling policies. RetentIQ does not currently maintain a custom
+                  zero-data-retention enterprise SLA with Groq.
                 </li>
               </ul>
             </section>
@@ -202,18 +204,16 @@ export default function SecurityPage() {
               <h2 className="font-serif text-xl md:text-2xl text-white font-normal">
                 6. Hosting Infrastructure
               </h2>
-              <p>
-                Our production instances are hosted in AWS data centers through Supabase, Vercel,
-                and modern container cloud platforms:
-              </p>
+              <p>Production components run on managed cloud platforms:</p>
               <ul className="list-disc pl-5 space-y-2">
                 <li>
-                  Data centers feature 24/7 security staff, biometric access controls, and video
-                  surveillance.
+                  <strong className="text-white">Database &amp; Auth:</strong> Supabase managed
+                  PostgreSQL with Row-Level Security enabled on all tenant tables.
                 </li>
                 <li>
-                  Compute boundaries are separated into private virtual clouds (VPCs) with strict
-                  security groups and firewalls.
+                  <strong className="text-white">Web &amp; Backend Services:</strong> Next.js
+                  frontend hosted on Vercel and Express API / FastAPI AI service hosted on Render,
+                  with internal AI requests authenticated by a shared server secret.
                 </li>
               </ul>
             </section>
@@ -221,17 +221,17 @@ export default function SecurityPage() {
             {/* Section 7 */}
             <section id="incident" className="space-y-4 scroll-mt-32">
               <h2 className="font-serif text-xl md:text-2xl text-white font-normal">
-                7. Incident Response Protocol
+                7. Incident Response
               </h2>
-              <p>In the event of a security breach or data incident:</p>
+              <p>In the event of a confirmed security incident affecting customer data:</p>
               <ul className="list-disc pl-5 space-y-2">
                 <li>
-                  Our incident response group will isolate affected resources, verify log integrity,
-                  and start forensic analysis within 2 hours of a trigger.
+                  We work to isolate affected resources, review application and database logs, and
+                  remediate the root cause as quickly as possible.
                 </li>
                 <li>
-                  Affected workspaces and tenant admins will be notified via email within 72 hours
-                  of incident confirmation, in compliance with GDPR regulations.
+                  Affected workspace owners will be notified via email with a summary of impact and
+                  recommended actions once an incident affecting their data is confirmed.
                 </li>
               </ul>
             </section>
@@ -239,12 +239,16 @@ export default function SecurityPage() {
             {/* Section 8 */}
             <section id="compliance" className="space-y-4 scroll-mt-32">
               <h2 className="font-serif text-xl md:text-2xl text-white font-normal">
-                8. Security Audits & Compliance
+                8. Security Practices &amp; Automated Checks
               </h2>
               <p>
-                We are actively pursuing SOC 2 Type II certification. Our repository code is
-                regularly scanned for dependency vulnerabilities, and we conduct biannual external
-                penetration tests.
+                RetentIQ does not currently hold SOC 2 Type II or ISO 27001 certification and has
+                not commissioned external penetration tests. Controls maintained in the repository
+                include PostgreSQL Row-Level Security, role-based API access control, webhook
+                signature verification, AES-256-GCM encryption for stored integration credentials,
+                and automated CI checks for leaked secrets (Gitleaks) and dependency vulnerabilities
+                (<code className="text-cyan-400">pnpm audit</code>,{' '}
+                <code className="text-cyan-400">pip-audit</code>, and Dependabot).
               </p>
             </section>
           </div>
