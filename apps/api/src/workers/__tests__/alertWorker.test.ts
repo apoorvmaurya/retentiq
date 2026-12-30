@@ -8,6 +8,7 @@ import {
   triggerModelRetrain,
   startAlertWorker,
   stopAlertWorker,
+  runWithAdvisoryLock,
   transporter,
 } from '../alertWorker.js';
 import { db } from '../../lib/db.js';
@@ -43,6 +44,7 @@ vi.mock('../../lib/db.js', () => {
     }),
     delete: vi.fn(),
     execute: vi.fn(),
+    transaction: vi.fn(async (cb: (tx: any) => Promise<any>) => cb(mockDb)),
   };
   return {
     db: mockDb,
@@ -322,6 +324,71 @@ describe('Alert Worker Suite', () => {
 
       await sendWeeklyEmailDigest();
       expect(sendMailSpy).toHaveBeenCalled();
+    });
+  });
+
+  describe('runWithAdvisoryLock', () => {
+    it('uses pg_try_advisory_xact_lock inside a transaction and skips a concurrent call', async () => {
+      const heldLocks = new Set<number>();
+      const executedQueries: string[] = [];
+
+      (db.transaction as any).mockImplementation(async (cb: (tx: any) => Promise<any>) => {
+        const acquiredInTx: number[] = [];
+        const tx = {
+          execute: vi.fn(async (query: any) => {
+            const sqlText = (query?.queryChunks ?? [])
+              .map((c: any) => (typeof c === 'string' ? c : (c?.value?.join?.('') ?? String(c))))
+              .join('');
+            executedQueries.push(sqlText);
+            const paramChunk = (query?.queryChunks ?? []).find((c: any) => typeof c === 'number');
+            const key = Number(paramChunk ?? 0);
+            if (heldLocks.has(key)) {
+              return [{ locked: false }];
+            }
+            heldLocks.add(key);
+            acquiredInTx.push(key);
+            return [{ locked: true }];
+          }),
+        };
+        try {
+          return await cb(tx);
+        } finally {
+          // Simulates Postgres releasing xact locks automatically on COMMIT or ROLLBACK
+          for (const key of acquiredInTx) {
+            heldLocks.delete(key);
+          }
+        }
+      });
+
+      let releaseJob!: () => void;
+      const jobGate = new Promise<void>((resolve) => {
+        releaseJob = resolve;
+      });
+      const jobFn = vi.fn(async () => {
+        await jobGate;
+      });
+
+      const firstRun = runWithAdvisoryLock(740001, jobFn);
+      // Let the first call enter the transaction and acquire the lock
+      await Promise.resolve();
+      await Promise.resolve();
+
+      const secondResult = await runWithAdvisoryLock(740001, jobFn);
+      expect(secondResult).toBe(false);
+      expect(jobFn).toHaveBeenCalledTimes(1);
+
+      releaseJob();
+      const firstResult = await firstRun;
+      expect(firstResult).toBe(true);
+      expect(jobFn).toHaveBeenCalledTimes(1);
+
+      // Verify transaction-scoped lock used and session unlock never called
+      expect(executedQueries.some((q) => q.includes('pg_try_advisory_xact_lock'))).toBe(true);
+      expect(executedQueries.some((q) => q.includes('pg_advisory_unlock'))).toBe(false);
+
+      // After commit releases the lock, a subsequent call runs again
+      const thirdResult = await runWithAdvisoryLock(740001, async () => {});
+      expect(thirdResult).toBe(true);
     });
   });
 });

@@ -39,8 +39,15 @@ router.use((req, res, next) => {
 router.get('/ingest', async (req, res) => {
   try {
     console.log('[Cron] Triggered ingestion queue processing...');
-    await runWithAdvisoryLock(740006, processIngestionJobs);
-    res.json({ status: 'success', message: 'Ingestion queue processed' });
+    const ran = await runWithAdvisoryLock(740006, processIngestionJobs);
+    if (!ran) {
+      return res.status(409).json({
+        status: 'skipped',
+        job: 'ingest',
+        message: 'Skipped — another instance holds lock',
+      });
+    }
+    res.json({ status: 'success', job: 'ingest', message: 'Ingestion queue processed' });
   } catch (err) {
     console.error('[Cron] Ingestion queue processing failed:', err);
     res.status(500).json({ error: 'Cron job failed' });
@@ -51,8 +58,15 @@ router.get('/ingest', async (req, res) => {
 router.get('/alerts', async (req, res) => {
   try {
     console.log('[Cron] Triggered alert checks...');
-    await runWithAdvisoryLock(740001, checkAndDeliverAlerts);
-    res.json({ status: 'success', message: 'Alerts processed' });
+    const ran = await runWithAdvisoryLock(740001, checkAndDeliverAlerts);
+    if (!ran) {
+      return res.status(409).json({
+        status: 'skipped',
+        job: 'alerts',
+        message: 'Skipped — another instance holds lock',
+      });
+    }
+    res.json({ status: 'success', job: 'alerts', message: 'Alerts processed' });
   } catch (err) {
     console.error('[Cron] Alert checks failed:', err);
     res.status(500).json({ error: 'Cron job failed' });
@@ -63,8 +77,15 @@ router.get('/alerts', async (req, res) => {
 router.get('/roi', async (req, res) => {
   try {
     console.log('[Cron] Triggered ROI aggregation...');
-    await runWithAdvisoryLock(740002, runRoiAggregation);
-    res.json({ status: 'success', message: 'ROI aggregation processed' });
+    const ran = await runWithAdvisoryLock(740002, runRoiAggregation);
+    if (!ran) {
+      return res.status(409).json({
+        status: 'skipped',
+        job: 'roi',
+        message: 'Skipped — another instance holds lock',
+      });
+    }
+    res.json({ status: 'success', job: 'roi', message: 'ROI aggregation processed' });
   } catch (err) {
     console.error('[Cron] ROI aggregation failed:', err);
     res.status(500).json({ error: 'Cron job failed' });
@@ -75,8 +96,15 @@ router.get('/roi', async (req, res) => {
 router.get('/health-check', async (req, res) => {
   try {
     console.log('[Cron] Triggered integrations health check...');
-    await runWithAdvisoryLock(740003, checkIntegrationsHealth);
-    res.json({ status: 'success', message: 'Integrations health checked' });
+    const ran = await runWithAdvisoryLock(740003, checkIntegrationsHealth);
+    if (!ran) {
+      return res.status(409).json({
+        status: 'skipped',
+        job: 'health-check',
+        message: 'Skipped — another instance holds lock',
+      });
+    }
+    res.json({ status: 'success', job: 'health-check', message: 'Integrations health checked' });
   } catch (err) {
     console.error('[Cron] Integrations health check failed:', err);
     res.status(500).json({ error: 'Cron job failed' });
@@ -87,8 +115,15 @@ router.get('/health-check', async (req, res) => {
 router.get('/retrain', async (req, res) => {
   try {
     console.log('[Cron] Triggered weekly ML retraining...');
-    await runWithAdvisoryLock(740004, triggerModelRetrain);
-    res.json({ status: 'success', message: 'Weekly retraining triggered' });
+    const ran = await runWithAdvisoryLock(740004, triggerModelRetrain);
+    if (!ran) {
+      return res.status(409).json({
+        status: 'skipped',
+        job: 'retrain',
+        message: 'Skipped — another instance holds lock',
+      });
+    }
+    res.json({ status: 'success', job: 'retrain', message: 'Weekly retraining triggered' });
   } catch (err) {
     console.error('[Cron] Weekly retraining failed:', err);
     res.status(500).json({ error: 'Cron job failed' });
@@ -99,8 +134,15 @@ router.get('/retrain', async (req, res) => {
 router.get('/digest', async (req, res) => {
   try {
     console.log('[Cron] Triggered weekly Monday email digest...');
-    await runWithAdvisoryLock(740005, sendWeeklyEmailDigest);
-    res.json({ status: 'success', message: 'Weekly digest sent' });
+    const ran = await runWithAdvisoryLock(740005, sendWeeklyEmailDigest);
+    if (!ran) {
+      return res.status(409).json({
+        status: 'skipped',
+        job: 'digest',
+        message: 'Skipped — another instance holds lock',
+      });
+    }
+    res.json({ status: 'success', job: 'digest', message: 'Weekly digest sent' });
   } catch (err) {
     console.error('[Cron] Weekly digest failed:', err);
     res.status(500).json({ error: 'Cron job failed' });

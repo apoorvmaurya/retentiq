@@ -28,29 +28,20 @@ function escapeHtml(val: string): string {
     .replace(/'/g, '&#39;');
 }
 
-export async function runWithAdvisoryLock(lockKey: number, fn: () => Promise<void>): Promise<void> {
-  let acquired = false;
-  try {
-    const res = await db.execute(sql`SELECT pg_try_advisory_lock(${lockKey}) AS locked`);
+export async function runWithAdvisoryLock(
+  lockKey: number,
+  fn: () => Promise<void>,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const res = await tx.execute(sql`SELECT pg_try_advisory_xact_lock(${lockKey}) AS locked`);
     const row = Array.isArray(res) ? res[0] : (res as any)?.rows?.[0];
-    acquired = Boolean(row?.locked);
-  } catch (err) {
-    logger.error({ err: toAppError(err), lockKey }, '[AlertWorker] Advisory lock check failed');
-    return;
-  }
-  if (!acquired) {
-    logger.info({ lockKey }, '[AlertWorker] Skipping cron job — another instance holds lock');
-    return;
-  }
-  try {
-    await fn();
-  } finally {
-    try {
-      await db.execute(sql`SELECT pg_advisory_unlock(${lockKey})`);
-    } catch (err) {
-      logger.warn({ err: toAppError(err), lockKey }, '[AlertWorker] Failed to release lock');
+    if (!row?.locked) {
+      logger.info({ lockKey }, '[AlertWorker] Skipping cron job — another instance holds lock');
+      return false;
     }
-  }
+    await fn();
+    return true;
+  });
 }
 
 // Nodemailer transport initialization

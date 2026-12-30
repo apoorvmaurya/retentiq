@@ -6,6 +6,7 @@ const mockSendMail = vi.fn();
 const mockDeleteUser = vi.fn();
 const mockRunWithAdvisoryLock = vi.fn(async (_key: number, fn: () => Promise<void>) => {
   await fn();
+  return true;
 });
 
 const mockSelectLimit = vi.fn();
@@ -272,6 +273,26 @@ describe('Second-pass audit regression tests', () => {
       const res = await request(app).get(path);
       expect(res.status).toBe(200);
       expect(mockRunWithAdvisoryLock).toHaveBeenCalledWith(lockKey, expect.any(Function));
+    }
+  });
+
+  it('GET /cron/* routes return 409 with job name when lock is not acquired', async () => {
+    mockRunWithAdvisoryLock.mockResolvedValue(false);
+    const app = buildApp();
+    const cases: Array<[string, string]> = [
+      ['/cron/ingest', 'ingest'],
+      ['/cron/alerts', 'alerts'],
+      ['/cron/roi', 'roi'],
+      ['/cron/health-check', 'health-check'],
+      ['/cron/retrain', 'retrain'],
+      ['/cron/digest', 'digest'],
+    ];
+
+    for (const [path, job] of cases) {
+      const res = await request(app).get(path);
+      expect(res.status).toBe(409);
+      expect(res.body.status).toBe('skipped');
+      expect(res.body.job).toBe(job);
     }
   });
 });
