@@ -5,6 +5,7 @@ import { revalidatePath } from 'next/cache';
 import { v4 as uuidv4 } from 'uuid';
 import crypto from 'crypto';
 import nodemailer from 'nodemailer';
+import { verifyBotRequest } from '@/lib/botid';
 
 interface OnboardingData {
   orgName: string;
@@ -18,6 +19,14 @@ export async function completeOnboarding(
   data: OnboardingData,
 ): Promise<{ success: boolean; error?: string; failedInvites?: string[] }> {
   try {
+    const botCheck = await verifyBotRequest();
+    if (botCheck.isBot) {
+      return {
+        success: false,
+        error: 'Automated requests are not permitted. Please refresh and try again.',
+      };
+    }
+
     const supabase = await createClient();
     const {
       data: { user },

@@ -2,6 +2,7 @@ import { NextResponse, type NextRequest } from 'next/server';
 import { createAdminClient, createClient } from '@/lib/supabase/server';
 import { getGuestDemoEmail, resolveAndSyncGuestUser } from '@/lib/guestUser';
 import { seedGuestWorkspace } from '@/lib/seedGuestWorkspace';
+import { verifyBotRequest } from '@/lib/botid';
 
 export const dynamic = 'force-dynamic';
 
@@ -82,6 +83,14 @@ function isPausedError(message: string): boolean {
  * server-side via SSR auth cookies. Never accepts reset flags and never returns credentials.
  */
 export async function POST(request: NextRequest) {
+  const botCheck = await verifyBotRequest();
+  if (botCheck.isBot) {
+    return NextResponse.json(
+      { success: false, error: 'Access denied', code: 'BOT_DETECTED' },
+      { status: 403 },
+    );
+  }
+
   const guestEmail = getGuestDemoEmail();
   const guestPassword = process.env.GUEST_DEMO_PASSWORD;
 
