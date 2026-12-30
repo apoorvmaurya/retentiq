@@ -51,11 +51,25 @@ jobs:
           BASE="${API_URL%/}"
           call_cron() {
             local path="$1"
+            local body_file status
+            body_file="$(mktemp)"
             echo "Triggering ${BASE}/cron/${path} ..."
-            curl -sS -f --connect-timeout 15 --max-time 60 --retry 2 --retry-delay 5 \
+            status="$(curl -sS --connect-timeout 15 --max-time 60 --retry 2 --retry-delay 5 \
+              -o "$body_file" -w "%{http_code}" \
               -H "Authorization: Bearer ${CRON_SECRET}" \
-              "${BASE}/cron/${path}"
+              "${BASE}/cron/${path}")"
+            cat "$body_file"
             echo ""
+            rm -f "$body_file"
+            if [ "$status" -ge 200 ] && [ "$status" -lt 300 ]; then
+              return 0
+            fi
+            if [ "$status" -eq 409 ]; then
+              echo "Skipped ${path} (HTTP 409 — lock held by another run)"
+              return 0
+            fi
+            echo "::error::Cron job ${path} failed with HTTP ${status}"
+            return 1
           }
 
           if [ -n "$MANUAL_JOB" ] && [ "$MANUAL_JOB" != "all-frequent" ]; then

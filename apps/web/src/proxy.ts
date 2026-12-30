@@ -32,35 +32,46 @@ export async function proxy(request: NextRequest) {
     },
   );
 
+  const isSessionMissing = (err: unknown) =>
+    (err as { name?: string })?.name === 'AuthSessionMissingError';
+
+  const hasAuthCookie = request.cookies
+    .getAll()
+    .some((c) => c.name.startsWith('sb-') && c.name.includes('-auth-token'));
+
   let user = null;
-  try {
-    const {
-      data: { user: authUser },
-      error: authError,
-    } = await supabase.auth.getUser();
-    if (authError) {
-      const msg = String(authError.message || '').toLowerCase();
-      const code = String((authError as { code?: string }).code || '').toLowerCase();
-      const isStaleToken =
-        code === 'refresh_token_not_found' ||
-        msg.includes('refresh token') ||
-        msg.includes('invalid refresh token');
-      if (isStaleToken) {
-        request.cookies
-          .getAll()
-          .filter((c) => c.name.startsWith('sb-'))
-          .forEach((c) => {
-            request.cookies.delete(c.name);
-            response.cookies.delete(c.name);
-          });
+  if (hasAuthCookie) {
+    try {
+      const {
+        data: { user: authUser },
+        error: authError,
+      } = await supabase.auth.getUser();
+      if (authError) {
+        const msg = String(authError.message || '').toLowerCase();
+        const code = String((authError as { code?: string }).code || '').toLowerCase();
+        const isStaleToken =
+          code === 'refresh_token_not_found' ||
+          msg.includes('refresh token') ||
+          msg.includes('invalid refresh token');
+        if (isStaleToken) {
+          request.cookies
+            .getAll()
+            .filter((c) => c.name.startsWith('sb-'))
+            .forEach((c) => {
+              request.cookies.delete(c.name);
+              response.cookies.delete(c.name);
+            });
+        } else if (!isSessionMissing(authError)) {
+          console.error('Supabase auth check in proxy middleware failed:', authError);
+        }
       } else {
-        console.error('Supabase auth check in proxy middleware failed:', authError);
+        user = authUser;
       }
-    } else {
-      user = authUser;
+    } catch (error) {
+      if (!isSessionMissing(error)) {
+        console.error('Supabase auth check in proxy middleware failed:', error);
+      }
     }
-  } catch (error) {
-    console.error('Supabase auth check in proxy middleware failed:', error);
   }
 
   const isDashboardRoute = request.nextUrl.pathname.startsWith('/dashboard');
@@ -92,7 +103,9 @@ export async function proxy(request: NextRequest) {
         return redirectWithCookies('/onboarding?step=1');
       }
     } catch (error) {
-      console.error('Profile lookup failed in proxy middleware:', error);
+      if (!isSessionMissing(error)) {
+        console.error('Profile lookup failed in proxy middleware:', error);
+      }
     }
   }
 
@@ -112,7 +125,9 @@ export async function proxy(request: NextRequest) {
         return redirectWithCookies('/dashboard');
       }
     } catch (error) {
-      console.error('Profile lookup failed in proxy middleware:', error);
+      if (!isSessionMissing(error)) {
+        console.error('Profile lookup failed in proxy middleware:', error);
+      }
     }
   }
 
@@ -130,7 +145,9 @@ export async function proxy(request: NextRequest) {
         );
       }
     } catch (error) {
-      console.error('Profile lookup failed in proxy middleware:', error);
+      if (!isSessionMissing(error)) {
+        console.error('Profile lookup failed in proxy middleware:', error);
+      }
     }
   }
 

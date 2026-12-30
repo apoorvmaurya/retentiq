@@ -4,6 +4,8 @@ import './globals.css';
 import { ToastProvider } from '@/components/Toast';
 import CommandMenu from '@/components/CommandMenu';
 import CookieBanner from '@/components/CookieBanner';
+import { Analytics } from '@vercel/analytics/next';
+import { SpeedInsights } from '@vercel/speed-insights/next';
 
 const instrumentSerif = { variable: '' };
 const dmSans = { variable: '' };
@@ -100,6 +102,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         </ToastProvider>
         <CommandMenu />
         <CookieBanner />
+        <Analytics />
+        <SpeedInsights />
       </body>
     </html>
   );
