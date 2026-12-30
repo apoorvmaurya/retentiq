@@ -28,18 +28,38 @@ function escapeHtml(val: string): string {
     .replace(/'/g, '&#39;');
 }
 
+const DEFAULT_LOCK_JOB_TIMEOUT_MS = 50_000;
+
 export async function runWithAdvisoryLock(
   lockKey: number,
   fn: () => Promise<void>,
+  timeoutMs: number = Number(process.env.CRON_LOCK_TIMEOUT_MS) || DEFAULT_LOCK_JOB_TIMEOUT_MS,
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
+    await tx.execute(sql`SELECT set_config('statement_timeout', ${String(timeoutMs)}, true)`);
     const res = await tx.execute(sql`SELECT pg_try_advisory_xact_lock(${lockKey}) AS locked`);
     const row = Array.isArray(res) ? res[0] : (res as any)?.rows?.[0];
     if (!row?.locked) {
       logger.info({ lockKey }, '[AlertWorker] Skipping cron job — another instance holds lock');
       return false;
     }
-    await fn();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        fn(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            reject(
+              new Error(
+                `[AlertWorker] Cron job (lockKey=${lockKey}) timed out after ${timeoutMs}ms`,
+              ),
+            );
+          }, timeoutMs);
+        }),
+      ]);
+    } finally {
+      if (timer) clearTimeout(timer);
+    }
     return true;
   });
 }

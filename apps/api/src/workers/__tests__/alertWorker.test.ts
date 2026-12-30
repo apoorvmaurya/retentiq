@@ -384,11 +384,53 @@ describe('Alert Worker Suite', () => {
 
       // Verify transaction-scoped lock used and session unlock never called
       expect(executedQueries.some((q) => q.includes('pg_try_advisory_xact_lock'))).toBe(true);
+      expect(executedQueries.some((q) => q.includes("set_config('statement_timeout'"))).toBe(true);
       expect(executedQueries.some((q) => q.includes('pg_advisory_unlock'))).toBe(false);
 
       // After commit releases the lock, a subsequent call runs again
       const thirdResult = await runWithAdvisoryLock(740001, async () => {});
       expect(thirdResult).toBe(true);
+    });
+
+    it('rejects and releases lock if job exceeds max duration timeout', async () => {
+      const heldLocks = new Set<number>();
+
+      (db.transaction as any).mockImplementation(async (cb: (tx: any) => Promise<any>) => {
+        const acquiredInTx: number[] = [];
+        const tx = {
+          execute: vi.fn(async (query: any) => {
+            const sqlText = (query?.queryChunks ?? [])
+              .map((c: any) => (typeof c === 'string' ? c : (c?.value?.join?.('') ?? String(c))))
+              .join('');
+            if (!sqlText.includes('pg_try_advisory_xact_lock')) {
+              return [];
+            }
+            const paramChunk = (query?.queryChunks ?? []).find((c: any) => typeof c === 'number');
+            const key = Number(paramChunk ?? 0);
+            if (heldLocks.has(key)) {
+              return [{ locked: false }];
+            }
+            heldLocks.add(key);
+            acquiredInTx.push(key);
+            return [{ locked: true }];
+          }),
+        };
+        try {
+          return await cb(tx);
+        } finally {
+          for (const key of acquiredInTx) {
+            heldLocks.delete(key);
+          }
+        }
+      });
+
+      await expect(
+        runWithAdvisoryLock(740002, () => new Promise<void>(() => {}), 25),
+      ).rejects.toThrow('timed out after 25ms');
+
+      // Lock must be released after timeout rollback so the next run executes
+      const nextRan = await runWithAdvisoryLock(740002, async () => {});
+      expect(nextRan).toBe(true);
     });
   });
 });
