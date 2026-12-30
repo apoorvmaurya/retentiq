@@ -56,6 +56,7 @@ function OnboardingWizard() {
   const [teamEmails, setTeamEmails] = useState<string[]>([]);
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
+  const [failedInvites, setFailedInvites] = useState<string[]>([]);
 
   // Synchronize router state
   const setStep = (newStep: number) => {
@@ -138,6 +139,11 @@ function OnboardingWizard() {
     });
 
     if (res.success) {
+      if (Array.isArray(res.failedInvites) && res.failedInvites.length > 0) {
+        setFailedInvites(res.failedInvites);
+        setLoading(false);
+        return;
+      }
       router.refresh();
       window.location.href = '/dashboard';
     } else {
@@ -372,7 +378,50 @@ function OnboardingWizard() {
                 </motion.div>
               )}
 
-              {step === 3 && (
+              {step === 3 && failedInvites.length > 0 && (
+                <motion.div
+                  key="step3-invite-warning"
+                  initial={{ x: 40, opacity: 0 }}
+                  animate={{ x: 0, opacity: 1 }}
+                  exit={{ x: -40, opacity: 0 }}
+                  transition={{ duration: 0.3 }}
+                  className="space-y-6"
+                >
+                  <div className="p-5 rounded-xl bg-amber-500/10 border border-amber-500/30 space-y-3">
+                    <div className="flex items-start gap-2.5">
+                      <AlertCircle className="w-5 h-5 text-amber-400 shrink-0 mt-0.5" />
+                      <div className="space-y-1.5">
+                        <h2 className="text-base font-bold text-white">
+                          Workspace created, but some invites failed
+                        </h2>
+                        <p className="text-xs text-slate-300 leading-relaxed">
+                          We couldn&apos;t send invitation emails to the following address
+                          {failedInvites.length === 1 ? '' : 'es'}. You can revoke and resend them
+                          anytime from <strong className="text-white">Settings → Team</strong>.
+                        </p>
+                      </div>
+                    </div>
+                    <ul className="pl-7 space-y-1 text-xs font-mono text-amber-200 break-all">
+                      {failedInvites.map((email) => (
+                        <li key={email}>{email}</li>
+                      ))}
+                    </ul>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      router.refresh();
+                      window.location.href = '/dashboard';
+                    }}
+                    className="w-full py-3 rounded-xl bg-[#00D4FF] hover:bg-[#00D4FF]/90 text-[#0A0F1E] font-bold text-xs tracking-wider uppercase transition-all shadow-[0_4px_20px_rgba(0,212,255,0.15)] flex items-center justify-center gap-1.5 cursor-pointer"
+                  >
+                    Continue to dashboard <ArrowRight className="w-4 h-4" />
+                  </button>
+                </motion.div>
+              )}
+
+              {step === 3 && failedInvites.length === 0 && (
                 <motion.div
                   key="step3"
                   initial={{ x: 40, opacity: 0 }}

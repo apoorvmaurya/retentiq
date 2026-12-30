@@ -29,6 +29,7 @@ export interface TeamTabProps {
   saving: boolean;
   currentUserRole: string;
   onInviteMember: (e: React.FormEvent) => Promise<void>;
+  onRevokeInvite: (id: string) => void | Promise<void>;
   onRemoveMember: (id: string) => void;
 }
 
@@ -42,6 +43,7 @@ export function TeamTab({
   saving,
   currentUserRole,
   onInviteMember,
+  onRevokeInvite,
   onRemoveMember,
 }: TeamTabProps) {
   return (
@@ -177,6 +179,17 @@ export function TeamTab({
                       {inv.role}
                     </span>
                     <span className="text-[10px] text-slate-400 font-semibold">{inv.status}</span>
+                    {(currentUserRole === 'owner' || currentUserRole === 'admin') && (
+                      <button
+                        type="button"
+                        onClick={() => onRevokeInvite(inv.id)}
+                        className="p-1.5 rounded bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 border border-rose-500/20 hover:border-rose-500/30 transition-all cursor-pointer"
+                        title="Revoke invitation"
+                        aria-label={`Revoke invitation for ${inv.email}`}
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                   </div>
                 </div>
               ))}

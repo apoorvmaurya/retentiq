@@ -14,7 +14,9 @@ interface OnboardingData {
   teamEmails: string[];
 }
 
-export async function completeOnboarding(data: OnboardingData) {
+export async function completeOnboarding(
+  data: OnboardingData,
+): Promise<{ success: boolean; error?: string; failedInvites?: string[] }> {
   try {
     const supabase = await createClient();
     const {

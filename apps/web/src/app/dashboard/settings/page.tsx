@@ -29,8 +29,14 @@ export default function SettingsPage() {
   const handleDeleteWorkspace = async () => {
     setIsDeleteWorkspaceOpen(false);
     try {
-      await fetchFromApi('/users/workspace', { method: 'DELETE' });
-      toast.success('Workspace deleted. Signing you out...');
+      const res = await fetchFromApi('/users/workspace', { method: 'DELETE' });
+      if (res?.auth_deleted === false) {
+        toast.warning(
+          'Workspace deleted, but one or more auth accounts could not be removed. Signing you out...',
+        );
+      } else {
+        toast.success('Workspace deleted. Signing you out...');
+      }
       window.location.href = '/login';
     } catch (err: any) {
       toast.error(err?.message || 'Failed to delete workspace.');
@@ -204,6 +210,17 @@ export default function SettingsPage() {
     }
   };
 
+  const handleRevokeInvite = async (inviteId: string) => {
+    try {
+      await fetchFromApi(`/users/invites/${inviteId}`, { method: 'DELETE' });
+      setInvites((prev) => prev.filter((inv) => inv.id !== inviteId));
+      showStatus('Invitation revoked.');
+    } catch (err) {
+      console.error(err);
+      showStatus('Failed to revoke invitation.', true);
+    }
+  };
+
   const handleRemoveMember = (memberId: string) => {
     setMemberToRemove(memberId);
     setIsConfirmOpen(true);
@@ -213,9 +230,13 @@ export default function SettingsPage() {
     if (!memberToRemove) return;
     const id = memberToRemove;
     try {
-      await fetchFromApi(`/users/members/${id}`, { method: 'DELETE' });
+      const res = await fetchFromApi(`/users/members/${id}`, { method: 'DELETE' });
       setMembers(members.filter((m) => m.id !== id));
-      showStatus('Member removed successfully.');
+      if (res?.auth_deleted === false) {
+        showStatus('Member removed, but their auth account could not be deleted.', true);
+      } else {
+        showStatus('Member removed successfully.');
+      }
     } catch (err) {
       console.error(err);
       showStatus('Failed to remove member.', true);
@@ -409,6 +430,7 @@ export default function SettingsPage() {
               saving={saving}
               currentUserRole={role}
               onInviteMember={handleInviteMember}
+              onRevokeInvite={handleRevokeInvite}
               onRemoveMember={handleRemoveMember}
             />
           )}
