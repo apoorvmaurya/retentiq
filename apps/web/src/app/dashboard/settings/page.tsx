@@ -55,6 +55,8 @@ export default function SettingsPage() {
   const [invites, setInvites] = useState<Invite[]>([]);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteRole, setInviteRole] = useState<'admin' | 'member' | 'viewer'>('member');
+  const [inviteToRevoke, setInviteToRevoke] = useState<string | null>(null);
+  const [isRevokeInviteOpen, setIsRevokeInviteOpen] = useState(false);
 
   // Weights state
   const [weights, setWeights] = useState<Weights>({
@@ -210,14 +212,24 @@ export default function SettingsPage() {
     }
   };
 
-  const handleRevokeInvite = async (inviteId: string) => {
+  const handleRevokeInvite = (inviteId: string) => {
+    setInviteToRevoke(inviteId);
+    setIsRevokeInviteOpen(true);
+  };
+
+  const confirmRevokeInvite = async () => {
+    if (!inviteToRevoke) return;
+    const id = inviteToRevoke;
     try {
-      await fetchFromApi(`/users/invites/${inviteId}`, { method: 'DELETE' });
-      setInvites((prev) => prev.filter((inv) => inv.id !== inviteId));
+      await fetchFromApi(`/users/invites/${id}`, { method: 'DELETE' });
+      setInvites((prev) => prev.filter((inv) => inv.id !== id));
       showStatus('Invitation revoked.');
     } catch (err) {
       console.error(err);
       showStatus('Failed to revoke invitation.', true);
+    } finally {
+      setIsRevokeInviteOpen(false);
+      setInviteToRevoke(null);
     }
   };
 
@@ -494,6 +506,21 @@ export default function SettingsPage() {
         onCancel={() => {
           setIsConfirmOpen(false);
           setMemberToRemove(null);
+        }}
+        isDanger={true}
+      />
+
+      {/* Confirm Revoke Invite Modal */}
+      <ConfirmModal
+        isOpen={isRevokeInviteOpen}
+        title="Revoke Pending Invitation"
+        description="Are you sure you want to revoke this invitation? The invite link will stop working immediately."
+        confirmLabel="Revoke"
+        cancelLabel="Cancel"
+        onConfirm={confirmRevokeInvite}
+        onCancel={() => {
+          setIsRevokeInviteOpen(false);
+          setInviteToRevoke(null);
         }}
         isDanger={true}
       />

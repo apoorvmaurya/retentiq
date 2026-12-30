@@ -327,7 +327,13 @@ router.delete(
       const orgId = req.user!.org_id;
       const deleted = await db
         .delete(schema.invites)
-        .where(and(eq(schema.invites.id, id), eq(schema.invites.orgId, orgId)))
+        .where(
+          and(
+            eq(schema.invites.id, id),
+            eq(schema.invites.orgId, orgId),
+            eq(schema.invites.status, 'pending'),
+          ),
+        )
         .returning({ id: schema.invites.id });
 
       if (deleted.length === 0) {
