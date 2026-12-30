@@ -5,6 +5,21 @@ All notable changes to the RetentIQ platform are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.4.0] - 2026-12-30
+
+### Added
+
+- **Production Launch Hardening & Security**:
+  - Moved guest demo initialization server-side with SSR session cookies, per-IP rate limiting, in-flight deduplication, and `GUEST_RESET_SECRET`-protected reset route.
+  - Hardened Supabase PostgreSQL Row-Level Security (`20261229000100_rls_hardening.sql`, `20261229000500`) with role-gated policies, column-level update grants, privilege-escalation trigger, `SECURITY DEFINER` function lockdowns, and `rpc/keep_alive`.
+  - Authenticated the Python AI service (`AI_INTERNAL_KEY`, disabled production Swagger/OpenAPI docs, strict CORS) and moved browser AI calls behind authenticated Express proxy endpoints (`/api/customers/:id/explain`, `/api/customers/:id/playbook`).
+  - Added RBAC guards, webhook signature validation, AES-256-GCM v2 key versioning, SSRF webhook checks, and DB constraint alignment (`csv` provider, `tasks.status`, `playbooks.trigger_type`).
+  - Added overnight GitHub Actions cron scheduler (`.github/workflows/scheduled-jobs.yml`), transaction-scoped PostgreSQL advisory locks (`pg_try_advisory_xact_lock`) with timeout guards and HTTP `409` skip responses, and zero-downtime auth cleanup.
+- **Vercel Observability, Region & Bot Protection (`apps/web`)**:
+  - Configured Vercel deployment region to `bom1` (Mumbai) and reduced middleware cold-path Supabase calls by gating `getUser()` on auth cookies and silencing `AuthSessionMissingError` noise.
+  - Integrated Vercel Web Analytics (`@vercel/analytics`) and Speed Insights (`@vercel/speed-insights`) alongside transparent cookieless telemetry disclosure on `/privacy`.
+  - Integrated Vercel BotID (`botid`) client and server checks across `/api/auth/guest`, `/api/chat`, `/api/contact`, and `/onboarding` with Vercel Firewall Bot Protection and AI Bots rules configured.
+
 ## [1.3.0] - 2026-08-25
 
 ### Added

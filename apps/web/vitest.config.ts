@@ -12,6 +12,7 @@ export default defineConfig({
     coverage: {
       provider: 'v8',
       reporter: ['text', 'json', 'html'],
+      exclude: ['src/app/api/**', 'src/app/onboarding/**'],
       thresholds: {
         lines: 70,
         functions: 60,

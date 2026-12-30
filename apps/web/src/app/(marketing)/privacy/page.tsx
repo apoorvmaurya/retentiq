@@ -64,7 +64,7 @@ export default function PrivacyPolicyPage() {
             transition={{ duration: 0.6, delay: 0.2 }}
             className="text-xs md:text-sm text-slate-400 font-semibold"
           >
-            Last Updated: June 8, 2026 &bull; Version 1.0.0-Beta
+            Last Updated: December 30, 2026 &bull; Version 1.0.0-Beta
           </motion.p>
         </div>
 
@@ -200,6 +200,25 @@ export default function PrivacyPolicyPage() {
                   (via SMTP configuration) based on thresholds you manage.
                 </li>
               </ul>
+              <p>
+                <strong className="text-white">Vercel Web Analytics &amp; Speed Insights:</strong>{' '}
+                To measure traffic and page performance, our web application loads Vercel Web
+                Analytics and Vercel Speed Insights, which collect page URLs, referrer domains,
+                browser/OS/device types, approximate country/region, and Core Web Vitals telemetry
+                (such as LCP, INP, CLS, and TTFB). This telemetry is{' '}
+                <strong className="text-white">cookieless and aggregated</strong>—no persistent user
+                identifiers are stored and visitors are not tracked across sites or sessions—as
+                described in the{' '}
+                <a
+                  href="https://vercel.com/legal/privacy-policy"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[#00D4FF] hover:underline"
+                >
+                  Vercel Privacy Policy
+                </a>
+                .
+              </p>
             </section>
 
             {/* Section 5 */}

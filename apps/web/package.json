@@ -18,6 +18,7 @@
     "@supabase/supabase-js": "^2.110.7",
     "@vercel/analytics": "^2.0.1",
     "@vercel/speed-insights": "^2.1.1",
+    "botid": "^1.5.17",
     "framer-motion": "^12.42.2",
     "lucide-react": "^1.23.0",
     "next": "^16.4.5",

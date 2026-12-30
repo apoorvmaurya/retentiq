@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import nodemailer from 'nodemailer';
+import { verifyBotRequest } from '@/lib/botid';
 
 const MAX_BODY_BYTES = 16_384;
 const RATE_WINDOW_MS = 10 * 60 * 1000;
@@ -38,6 +39,11 @@ function escapeHtml(val: string): string {
 }
 
 export async function POST(request: Request) {
+  const botCheck = await verifyBotRequest();
+  if (botCheck.isBot) {
+    return NextResponse.json({ error: 'Access denied' }, { status: 403 });
+  }
+
   const clientIp =
     request.headers.get('x-vercel-forwarded-for')?.split(',')[0]?.trim() ||
     request.headers.get('x-real-ip')?.trim() ||

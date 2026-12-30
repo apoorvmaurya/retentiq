@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { verifyBotRequest } from '@/lib/botid';
 
 const SYSTEM_PROMPT = `You are the RetentIQ AI assistant, a state-of-the-art predictive customer success intelligence platform designed for B2B SaaS teams.
 Your tone is professional, helpful, tech-savvy, and concise.
@@ -231,6 +232,11 @@ function isOffTopicRequest(message: string): boolean {
 
 export async function POST(req: Request) {
   try {
+    const botCheck = await verifyBotRequest();
+    if (botCheck.isBot) {
+      return NextResponse.json({ error: 'Access denied' }, { status: 403 });
+    }
+
     const contentLength = parseInt(req.headers.get('content-length') || '0', 10);
     if (Number.isFinite(contentLength) && contentLength > 32_768) {
       return NextResponse.json({ error: 'Request payload too large' }, { status: 413 });
